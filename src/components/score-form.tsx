@@ -37,20 +37,21 @@ export function ScoreForm({
   onClose,
   onScored,
 }: ScoreFormProps) {
-  const [creativity, setCreativity] = useState(3);
-  const [thoroughness, setThoroughness] = useState(3);
-  const [clarity, setClarity] = useState(3);
-  const [studentIndependence, setStudentIndependence] = useState(3);
+  const [criteriaA, setCriteriaA] = useState(3);
+  const [criteriaB, setCriteriaB] = useState(3);
+  const [criteriaC, setCriteriaC] = useState(3);
+  const [criteriaD, setCriteriaD] = useState(3);
+  const [criteriaE, setCriteriaE] = useState(3);
   const [feedback, setFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const total = creativity + thoroughness + clarity + studentIndependence;
+  const total = criteriaA + criteriaB + criteriaC + criteriaD + criteriaE;
 
   function getScoreColor() {
-    if (total >= 16) return "text-primary";
-    if (total >= 12) return "text-foreground";
+    if (total >= 25) return "text-primary";
+    if (total >= 15) return "text-foreground";
     return "text-muted-foreground";
   }
 
@@ -62,10 +63,11 @@ export function ScoreForm({
       eventId,
       participantId,
       judgeName,
-      creativity,
-      thoroughness,
-      clarity,
-      studentIndependence,
+      criteriaA,
+      criteriaB,
+      criteriaC,
+      criteriaD,
+      criteriaE,
       feedback: feedback || undefined,
     });
 
@@ -79,10 +81,11 @@ export function ScoreForm({
     setSuccess(true);
     setTimeout(() => {
       setSuccess(false);
-      setCreativity(3);
-      setThoroughness(3);
-      setClarity(3);
-      setStudentIndependence(3);
+      setCriteriaA(3);
+      setCriteriaB(3);
+      setCriteriaC(3);
+      setCriteriaD(3);
+      setCriteriaE(3);
       setFeedback("");
       onScored();
       onClose();
@@ -114,7 +117,12 @@ export function ScoreForm({
               <motion.div
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
-                transition={{ type: "spring", stiffness: 300, damping: 15, delay: 0.1 }}
+                transition={{
+                  type: "spring",
+                  stiffness: 300,
+                  damping: 15,
+                  delay: 0.1,
+                }}
                 className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center"
               >
                 <svg
@@ -148,7 +156,7 @@ export function ScoreForm({
                 transition={{ delay: 0.6 }}
                 className="text-sm text-muted-foreground"
               >
-                {total}/20
+                {total}/25
               </motion.p>
             </motion.div>
           ) : (
@@ -161,10 +169,11 @@ export function ScoreForm({
             >
               {/* Category scores with staggered entrance */}
               {[
-                { label: "Creativity", value: creativity, set: setCreativity },
-                { label: "Thoroughness", value: thoroughness, set: setThoroughness },
-                { label: "Clarity", value: clarity, set: setClarity },
-                { label: "Student Independence", value: studentIndependence, set: setStudentIndependence },
+                { label: "Criteria A", value: criteriaA, set: setCriteriaA },
+                { label: "Criteria B", value: criteriaB, set: setCriteriaB },
+                { label: "Criteria C", value: criteriaC, set: setCriteriaC },
+                { label: "Criteria D", value: criteriaD, set: setCriteriaD },
+                { label: "Criteria E", value: criteriaE, set: setCriteriaE },
               ].map((cat, i) => (
                 <motion.div
                   key={cat.label}
@@ -238,7 +247,7 @@ export function ScoreForm({
                 >
                   {total}
                 </motion.span>
-                <span className="text-sm text-muted-foreground">/20</span>
+                <span className="text-sm text-muted-foreground">/25</span>
               </motion.div>
 
               {/* Submit + No Show */}
@@ -256,9 +265,24 @@ export function ScoreForm({
                   >
                     {submitting ? (
                       <span className="flex items-center gap-2">
-                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                        <svg
+                          className="animate-spin h-4 w-4"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                        >
+                          <circle
+                            className="opacity-25"
+                            cx="12"
+                            cy="12"
+                            r="10"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                          />
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                          />
                         </svg>
                         Submitting...
                       </span>
@@ -273,7 +297,11 @@ export function ScoreForm({
                   onClick={async () => {
                     setSubmitting(true);
                     setError(null);
-                    const result = await markNoShow({ eventId, participantId, judgeName });
+                    const result = await markNoShow({
+                      eventId,
+                      participantId,
+                      judgeName,
+                    });
                     setSubmitting(false);
                     if (result.error) {
                       setError(result.error);
@@ -282,20 +310,31 @@ export function ScoreForm({
                     setSuccess(true);
                     setTimeout(() => {
                       setSuccess(false);
-                      setCreativity(3);
-                      setThoroughness(3);
-                      setClarity(3);
-                      setStudentIndependence(3);
+                      setCriteriaA(3);
+                      setCriteriaB(3);
+                      setCriteriaC(3);
+                      setCriteriaD(3);
+                      setCriteriaE(3);
                       setFeedback("");
                       onScored();
                       onClose();
-                    }, 1200);
+                    }, 1250);
                   }}
                   disabled={submitting}
                   className="w-full h-10 text-sm font-medium text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                 >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={1.5}
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
+                    />
                   </svg>
                   Student Not Present (No Show)
                 </button>

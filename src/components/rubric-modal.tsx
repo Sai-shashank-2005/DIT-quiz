@@ -58,7 +58,8 @@ export function RubricModal({ eventId, onAcknowledge }: RubricModalProps) {
             </li>
             <li className="flex gap-2">
               <span className="text-primary font-bold shrink-0">3.</span>
-              Feel free to ask questions. Grades K-2 usually have lower inputs compared to Grades 3-5
+              Feel free to ask questions. Grades K-2 usually have lower inputs
+              compared to Grades 3-5
             </li>
             <li className="flex gap-2">
               <span className="text-primary font-bold shrink-0">4.</span>
@@ -75,15 +76,21 @@ export function RubricModal({ eventId, onAcknowledge }: RubricModalProps) {
           className="flex gap-2 justify-center"
         >
           <div className="flex items-center gap-1.5 text-xs">
-            <div className="w-6 h-6 rounded-md bg-red-500/90 text-white flex items-center justify-center text-[10px] font-bold">1-2</div>
+            <div className="w-6 h-6 rounded-md bg-red-500/90 text-white flex items-center justify-center text-[10px] font-bold">
+              1-2
+            </div>
             <span className="text-muted-foreground">Developing</span>
           </div>
           <div className="flex items-center gap-1.5 text-xs">
-            <div className="w-6 h-6 rounded-md bg-amber-400/90 text-amber-950 flex items-center justify-center text-[10px] font-bold">3</div>
+            <div className="w-6 h-6 rounded-md bg-amber-400/90 text-amber-950 flex items-center justify-center text-[10px] font-bold">
+              3
+            </div>
             <span className="text-muted-foreground">Competent</span>
           </div>
           <div className="flex items-center gap-1.5 text-xs">
-            <div className="w-6 h-6 rounded-md bg-emerald-500/90 text-white flex items-center justify-center text-[10px] font-bold">4-5</div>
+            <div className="w-6 h-6 rounded-md bg-emerald-500/90 text-white flex items-center justify-center text-[10px] font-bold">
+              4-5
+            </div>
             <span className="text-muted-foreground">Advanced</span>
           </div>
         </motion.div>
@@ -102,24 +109,42 @@ export function RubricModal({ eventId, onAcknowledge }: RubricModalProps) {
             </div>
             <div className="divide-y">
               <div className="px-4 py-3 flex gap-3">
-                <div className="w-7 h-7 rounded-lg bg-emerald-500/90 text-white flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">4-5</div>
+                <div className="w-7 h-7 rounded-lg bg-emerald-500/90 text-white flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
+                  4-5
+                </div>
                 <div>
-                  <p className="text-[10px] font-semibold text-emerald-700 uppercase tracking-wider mb-0.5">Advanced</p>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{cat.advanced}</p>
+                  <p className="text-[10px] font-semibold text-emerald-700 uppercase tracking-wider mb-0.5">
+                    Advanced
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {cat.advanced}
+                  </p>
                 </div>
               </div>
               <div className="px-4 py-3 flex gap-3">
-                <div className="w-7 h-7 rounded-lg bg-amber-400/90 text-amber-950 flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">3</div>
+                <div className="w-7 h-7 rounded-lg bg-amber-400/90 text-amber-950 flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
+                  3
+                </div>
                 <div>
-                  <p className="text-[10px] font-semibold text-amber-700 uppercase tracking-wider mb-0.5">Competent</p>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{cat.competent}</p>
+                  <p className="text-[10px] font-semibold text-amber-700 uppercase tracking-wider mb-0.5">
+                    Competent
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {cat.competent}
+                  </p>
                 </div>
               </div>
               <div className="px-4 py-3 flex gap-3">
-                <div className="w-7 h-7 rounded-lg bg-red-500/90 text-white flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">1-2</div>
+                <div className="w-7 h-7 rounded-lg bg-red-500/90 text-white flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
+                  1-2
+                </div>
                 <div>
-                  <p className="text-[10px] font-semibold text-red-600 uppercase tracking-wider mb-0.5">Developing</p>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{cat.developing}</p>
+                  <p className="text-[10px] font-semibold text-red-600 uppercase tracking-wider mb-0.5">
+                    Developing
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {cat.developing}
+                  </p>
                 </div>
               </div>
             </div>
@@ -138,7 +163,7 @@ export function RubricModal({ eventId, onAcknowledge }: RubricModalProps) {
           disabled={!scrolledToBottom}
           className={cn(
             "w-full h-12 text-base cursor-pointer transition-all",
-            !scrolledToBottom && "opacity-50"
+            !scrolledToBottom && "opacity-50",
           )}
         >
           {scrolledToBottom

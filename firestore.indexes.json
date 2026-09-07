@@ -3,23 +3,17 @@
     {
       "collectionGroup": "events",
       "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
-      ]
+      "fields": [{ "fieldPath": "createdAt", "order": "DESCENDING" }]
     },
     {
       "collectionGroup": "participants",
       "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "createdAt", "order": "ASCENDING" }
-      ]
+      "fields": [{ "fieldPath": "createdAt", "order": "ASCENDING" }]
     },
     {
       "collectionGroup": "scores",
       "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "participantId", "order": "ASCENDING" }
-      ]
+      "fields": [{ "fieldPath": "participantId", "order": "ASCENDING" }]
     }
   ],
   "fieldOverrides": []

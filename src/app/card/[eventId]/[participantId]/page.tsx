@@ -39,10 +39,11 @@ export default async function ScoreCardPage({ params }: Props) {
     .filter((s) => !s.noShow)
     .map((s) => ({
       judgeName: s.judgeName,
-      creativity: s.creativity,
-      thoroughness: s.thoroughness,
-      clarity: s.clarity,
-      studentIndependence: s.studentIndependence,
+      criteriaA: s.criteriaA,
+      criteriaB: s.criteriaB,
+      criteriaC: s.criteriaC,
+      criteriaD: s.criteriaD,
+      criteriaE: s.criteriaE,
       total: s.total,
       feedback: s.feedback || "",
     }));
@@ -57,10 +58,11 @@ export default async function ScoreCardPage({ params }: Props) {
       stats={
         stats
           ? {
-              avgCreativity: stats.avgCreativity,
-              avgThoroughness: stats.avgThoroughness,
-              avgClarity: stats.avgClarity,
-              avgStudentIndependence: stats.avgStudentIndependence,
+              avgCriteriaA: stats.avgCriteriaA,
+              avgCriteriaB: stats.avgCriteriaB,
+              avgCriteriaC: stats.avgCriteriaC,
+              avgCriteriaD: stats.avgCriteriaD,
+              avgCriteriaE: stats.avgCriteriaE,
               avgTotal: stats.avgTotal,
               judgeCount: stats.judgeCount,
               feedbacks: stats.feedbacks,

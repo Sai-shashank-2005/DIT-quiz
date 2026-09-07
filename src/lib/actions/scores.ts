@@ -7,10 +7,11 @@ export async function submitScore(data: {
   eventId: string;
   participantId: string;
   judgeName: string;
-  creativity: number;
-  thoroughness: number;
-  clarity: number;
-  studentIndependence: number;
+  criteriaA: number;
+  criteriaB: number;
+  criteriaC: number;
+  criteriaD: number;
+  criteriaE: number;
   feedback?: string;
 }) {
   const parsed = scoreSchema.safeParse(data);
@@ -18,8 +19,17 @@ export async function submitScore(data: {
     return { error: parsed.error.message };
   }
 
-  const { participantId, judgeName, creativity, thoroughness, clarity, studentIndependence, feedback } = parsed.data;
-  const total = creativity + thoroughness + clarity + studentIndependence;
+  const {
+    participantId,
+    judgeName,
+    criteriaA,
+    criteriaB,
+    criteriaC,
+    criteriaD,
+    criteriaE,
+    feedback,
+  } = parsed.data;
+  const total = criteriaA + criteriaB + criteriaC + criteriaD + criteriaE;
 
   const scoreId = `${judgeName.toLowerCase().replace(/\s+/g, "-")}_${participantId}`;
 
@@ -31,10 +41,11 @@ export async function submitScore(data: {
     .set({
       participantId,
       judgeName,
-      creativity,
-      thoroughness,
-      clarity,
-      studentIndependence,
+      criteriaA,
+      criteriaB,
+      criteriaC,
+      criteriaD,
+      criteriaE,
       feedback: feedback || "",
       total,
       submittedAt: new Date().toISOString(),
@@ -61,10 +72,11 @@ export async function markNoShow(data: {
       .set({
         participantId,
         judgeName,
-        creativity: 0,
-        thoroughness: 0,
-        clarity: 0,
-        studentIndependence: 0,
+        criteriaA: 0,
+        criteriaB: 0,
+        criteriaC: 0,
+        criteriaD: 0,
+        criteriaE: 0,
         feedback: "",
         total: 0,
         noShow: true,

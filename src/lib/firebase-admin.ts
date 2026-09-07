@@ -17,18 +17,27 @@ function getAdminApp(): App {
   if (serviceAccount) {
     try {
       const parsed = JSON.parse(serviceAccount);
-      console.log("[Firebase Admin] Initializing with service account:", parsed.client_email);
+      console.log(
+        "[Firebase Admin] Initializing with service account:",
+        parsed.client_email,
+      );
       return initializeApp({
         credential: cert(parsed),
       });
     } catch (e) {
-      console.error("[Firebase Admin] Failed to parse service account JSON:", e);
+      console.error(
+        "[Firebase Admin] Failed to parse service account JSON:",
+        e,
+      );
     }
   }
 
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (projectId) {
-    console.log("[Firebase Admin] Initializing with project ID only:", projectId);
+    console.log(
+      "[Firebase Admin] Initializing with project ID only:",
+      projectId,
+    );
     return initializeApp({ projectId });
   }
 

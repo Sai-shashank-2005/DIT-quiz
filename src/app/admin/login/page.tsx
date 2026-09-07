@@ -59,44 +59,11 @@ export default function AdminLoginPage() {
                 animate={{ scale: 1 }}
                 transition={{ type: "spring", stiffness: 200, damping: 15 }}
               >
-                <svg className="w-16 h-16" viewBox="0 0 48 48" fill="none">
-                  {/* Shackle (U-shape) */}
-                  <path
-                    d="M15 22 L15 16 C15 10.5 19 7 24 7 C29 7 33 10.5 33 16 L33 22"
-                    stroke="#1e293b" strokeWidth="3" strokeLinecap="round" fill="none"
-                  />
-                  {/* Shackle inner highlight */}
-                  <path
-                    d="M17 22 L17 16.5 C17 12 20 9 24 9 C28 9 31 12 31 16.5 L31 22"
-                    stroke="#cbd5e1" strokeWidth="1" strokeLinecap="round" fill="none" opacity="0.5"
-                  />
-
-                  {/* Lock body */}
-                  <rect x="10" y="22" width="28" height="20" rx="3" fill="#90a4ae" stroke="#1e293b" strokeWidth="2" />
-                  {/* Body top highlight */}
-                  <rect x="12" y="23" width="24" height="3" rx="1" fill="#b0bec5" opacity="0.6" />
-                  {/* Body shadow */}
-                  <rect x="12" y="38" width="24" height="2" rx="1" fill="#78909c" opacity="0.5" />
-
-                  {/* Keyhole outer */}
-                  <circle cx="24" cy="31" r="4" fill="#607d8b" stroke="#1e293b" strokeWidth="1.5" />
-                  {/* Keyhole inner */}
-                  <circle cx="24" cy="31" r="2" fill="#455a64" />
-                  {/* Keyhole shine */}
-                  <circle cx="23" cy="30" r="0.8" fill="#90a4ae" opacity="0.7" />
-                  {/* Keyhole slot */}
-                  <rect x="23" y="33" width="2" height="4" rx="0.5" fill="#455a64" />
-
-                  {/* Lock edge screws */}
-                  <circle cx="14" cy="26" r="1" fill="#78909c" stroke="#1e293b" strokeWidth="0.5" />
-                  <circle cx="34" cy="26" r="1" fill="#78909c" stroke="#1e293b" strokeWidth="0.5" />
-                  <circle cx="14" cy="38" r="1" fill="#78909c" stroke="#1e293b" strokeWidth="0.5" />
-                  <circle cx="34" cy="38" r="1" fill="#78909c" stroke="#1e293b" strokeWidth="0.5" />
-                </svg>
+                <img src="/logo.jpeg" className="w-16 h-16 object-contain rounded-xl" alt="DIT Logo" />
               </motion.div>
               <h1 className="text-2xl font-bold tracking-tight">
-                <ShinyText text="STEM" speed={4} />
-                <span className="text-muted-foreground">Score</span>
+                <ShinyText text="DIT" speed={4} />
+                <span className="text-muted-foreground">Leaderboard</span>
               </h1>
               <p className="text-sm text-muted-foreground">Admin Login</p>
             </div>

@@ -14,17 +14,17 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "STEMScore — STEM Competition Scoring",
+  title: "DIT Leaderboard — STEM Competition Scoring",
   description:
     "QR code-based scoring for STEM competitions. Judges scan, score, done. No accounts needed.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "STEMScore",
+    title: "DIT Leaderboard",
   },
   openGraph: {
-    title: "STEMScore — STEM Competition Scoring",
+    title: "DIT Leaderboard — STEM Competition Scoring",
     description:
       "QR code-based scoring for STEM competitions. Judges scan, score, done.",
     type: "website",

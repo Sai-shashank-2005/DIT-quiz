@@ -11,7 +11,10 @@ async function adminLogin(page: import("@playwright/test").Page) {
   await page.waitForURL(/\/admin\/dashboard/, { timeout: 10000 });
 }
 
-async function createEvent(page: import("@playwright/test").Page, name: string) {
+async function createEvent(
+  page: import("@playwright/test").Page,
+  name: string,
+) {
   await adminLogin(page);
   await page.click("text=+ New Event");
   await page.waitForURL(/\/admin\/event\/new/, { timeout: 10000 });
@@ -22,7 +25,9 @@ async function createEvent(page: import("@playwright/test").Page, name: string) 
   await page.waitForURL(/\/admin\/event\/(?!new)/, { timeout: 10000 });
 }
 
-async function createEventWithParticipant(page: import("@playwright/test").Page) {
+async function createEventWithParticipant(
+  page: import("@playwright/test").Page,
+) {
   await createEvent(page, "Test Event " + Date.now());
   await page.fill('input[name="name"]', "Test Student");
   await page.fill('input[name="projectTitle"]', "Test Project");
@@ -30,7 +35,11 @@ async function createEventWithParticipant(page: import("@playwright/test").Page)
   await page.waitForSelector("text=Test Student", { timeout: 5000 });
 }
 
-async function freshJudge(page: import("@playwright/test").Page, name: string, token?: string) {
+async function freshJudge(
+  page: import("@playwright/test").Page,
+  name: string,
+  token?: string,
+) {
   const url = `/score/${token || "fair2026"}`;
   await page.goto(url);
   // Clear judge-specific localStorage but preserve cookies
@@ -67,7 +76,9 @@ test.describe("Home Page", () => {
   test("renders landing with logo and CTA", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("h1")).toBeVisible();
-    await expect(page.getByRole("link", { name: /Get Started/ }).first()).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Get Started/ }).first(),
+    ).toBeVisible();
   });
 
   test("CTA navigates to login", async ({ page }) => {
@@ -174,7 +185,9 @@ test.describe("Participant Management", () => {
     await page.fill('input[name="name"]', "JaneDoe");
     await page.fill('input[name="projectTitle"]', "My Project");
     await page.click('button:has-text("+ Add Participant")');
-    await expect(page.locator("text=JaneDoe added")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=JaneDoe added")).toBeVisible({
+      timeout: 5000,
+    });
   });
 
   test("adds team with members", async ({ page }) => {
@@ -185,26 +198,34 @@ test.describe("Participant Management", () => {
     await page.locator('input[placeholder="Member 1 name"]').fill("Alice");
     await page.locator('input[placeholder="Member 2 name"]').fill("Bob");
     await page.click('button:has-text("+ Add Team")');
-    await expect(page.locator("text=TheRockets added")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=TheRockets added")).toBeVisible({
+      timeout: 5000,
+    });
   });
 
   test("deletes participant", async ({ page }) => {
     await createEventWithParticipant(page);
     await page.waitForTimeout(500);
-    await page.locator('button[aria-label="Remove Test Student"]').click({ force: true });
+    await page
+      .locator('button[aria-label="Remove Test Student"]')
+      .click({ force: true });
     await expect(page.locator("text=removed")).toBeVisible({ timeout: 3000 });
   });
 
   test("edits participant name", async ({ page }) => {
     await createEventWithParticipant(page);
     await page.waitForTimeout(500);
-    await page.locator('button[aria-label="Edit Test Student"]').click({ force: true });
+    await page
+      .locator('button[aria-label="Edit Test Student"]')
+      .click({ force: true });
     await expect(page.locator("text=Edit Participant")).toBeVisible();
     const nameInput = page.locator('[role="dialog"] input').first();
     await nameInput.clear();
     await nameInput.fill("RenamedStudent");
     await page.click('button:has-text("Save Changes")');
-    await expect(page.locator("text=RenamedStudent updated")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=RenamedStudent updated")).toBeVisible({
+      timeout: 5000,
+    });
   });
 
   test("view toggle works", async ({ page }) => {
@@ -261,9 +282,13 @@ test.describe("QR Sheet", () => {
     await page.click("text=Print QR Sheet");
     await page.waitForURL(/\/qr/, { timeout: 15000 });
     await expect(page.getByLabel("Scan to start judging")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Print QR Code" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Print QR Code" }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy Link" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Download PNG" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Download PNG" }),
+    ).toBeVisible();
   });
 
   test("back to event works", async ({ page }) => {
@@ -284,7 +309,9 @@ test.describe("Event Deletion", () => {
     await page.click("text=Events");
     await page.waitForURL(/\/admin\/dashboard/, { timeout: 10000 });
     // Click the delete icon for this event
-    await page.locator('button[aria-label="Delete ToDelete"]').click({ force: true });
+    await page
+      .locator('button[aria-label="Delete ToDelete"]')
+      .click({ force: true });
     await expect(page.locator("text=Delete event?")).toBeVisible();
     await page.click('button:has-text("Delete Event")');
     await expect(page.locator("text=deleted")).toBeVisible({ timeout: 5000 });
@@ -297,7 +324,12 @@ test.describe("Event Deletion", () => {
 test.describe("Judge Flow - Landing & Rubric", () => {
   test("shows welcome screen with name input", async ({ page }) => {
     await page.goto("/score/fair2026");
-    await page.evaluate(() => { Object.keys(localStorage).forEach(k => { if(k.startsWith("judge-")||k.startsWith("rubric-ack-")) localStorage.removeItem(k); }); });
+    await page.evaluate(() => {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("judge-") || k.startsWith("rubric-ack-"))
+          localStorage.removeItem(k);
+      });
+    });
     await page.goto("/score/fair2026");
     await page.waitForSelector("#judgeName", { timeout: 10000 });
     await expect(page.locator("text=Welcome, Judge!")).toBeVisible();
@@ -305,19 +337,31 @@ test.describe("Judge Flow - Landing & Rubric", () => {
 
   test("shows rubric after entering name", async ({ page }) => {
     await page.goto("/score/fair2026");
-    await page.evaluate(() => { Object.keys(localStorage).forEach(k => { if(k.startsWith("judge-")||k.startsWith("rubric-ack-")) localStorage.removeItem(k); }); });
+    await page.evaluate(() => {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("judge-") || k.startsWith("rubric-ack-"))
+          localStorage.removeItem(k);
+      });
+    });
     await page.goto("/score/fair2026");
     await page.waitForSelector("#judgeName", { timeout: 10000 });
     await page.fill("#judgeName", "RubricTest");
     await page.click('button:has-text("Start Scoring")');
-    await expect(page.locator("text=Scoring Rubric")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=Scoring Rubric")).toBeVisible({
+      timeout: 5000,
+    });
     await expect(page.locator("text=Creativity")).toBeVisible();
     await expect(page.locator("text=Thoroughness")).toBeVisible();
   });
 
   test("rubric button disabled until scrolled", async ({ page }) => {
     await page.goto("/score/fair2026");
-    await page.evaluate(() => { Object.keys(localStorage).forEach(k => { if(k.startsWith("judge-")||k.startsWith("rubric-ack-")) localStorage.removeItem(k); }); });
+    await page.evaluate(() => {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("judge-") || k.startsWith("rubric-ack-"))
+          localStorage.removeItem(k);
+      });
+    });
     await page.goto("/score/fair2026");
     await page.waitForSelector("#judgeName", { timeout: 10000 });
     await page.fill("#judgeName", "ScrollTest");
@@ -333,7 +377,12 @@ test.describe("Judge Flow - Landing & Rubric", () => {
 
   test("close opens exit dialog", async ({ page }) => {
     await page.goto("/score/fair2026");
-    await page.evaluate(() => { Object.keys(localStorage).forEach(k => { if(k.startsWith("judge-")||k.startsWith("rubric-ack-")) localStorage.removeItem(k); }); });
+    await page.evaluate(() => {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("judge-") || k.startsWith("rubric-ack-"))
+          localStorage.removeItem(k);
+      });
+    });
     await page.goto("/score/fair2026");
     await page.waitForSelector("#judgeName", { timeout: 10000 });
     await page.click("text=Close");
@@ -342,7 +391,12 @@ test.describe("Judge Flow - Landing & Rubric", () => {
 
   test("cancel closes exit dialog", async ({ page }) => {
     await page.goto("/score/fair2026");
-    await page.evaluate(() => { Object.keys(localStorage).forEach(k => { if(k.startsWith("judge-")||k.startsWith("rubric-ack-")) localStorage.removeItem(k); }); });
+    await page.evaluate(() => {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("judge-") || k.startsWith("rubric-ack-"))
+          localStorage.removeItem(k);
+      });
+    });
     await page.goto("/score/fair2026");
     await page.waitForSelector("#judgeName", { timeout: 10000 });
     await page.click("text=Close");
@@ -386,8 +440,12 @@ test.describe("Judge Flow - Scoring", () => {
   test("score buttons are 1-5 with traffic light colors", async ({ page }) => {
     await freshJudge(page, "ButtonTest");
     await page.locator("button:has-text('Score')").first().click();
-    await expect(page.locator('button[aria-label="Creativity: 1 out of 5"]')).toBeVisible();
-    await expect(page.locator('button[aria-label="Creativity: 5 out of 5"]')).toBeVisible();
+    await expect(
+      page.locator('button[aria-label="Creativity: 1 out of 5"]'),
+    ).toBeVisible();
+    await expect(
+      page.locator('button[aria-label="Creativity: 5 out of 5"]'),
+    ).toBeVisible();
   });
 
   test("tapping score updates value display", async ({ page }) => {
@@ -423,12 +481,16 @@ test.describe("Judge Flow - Scoring", () => {
     await page.click('button[aria-label="Student Independence: 5 out of 5"]');
     await page.fill("#feedback", "Perfect score from Playwright!");
     await page.click("text=Submit Score");
-    await expect(page.locator("text=Score submitted!")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=Score submitted!")).toBeVisible({
+      timeout: 5000,
+    });
     await page.waitForTimeout(2000);
     await expect(page.locator("text=Done").first()).toBeVisible();
   });
 
-  test("scored participant shows Done badge and can be re-scored", async ({ page }) => {
+  test("scored participant shows Done badge and can be re-scored", async ({
+    page,
+  }) => {
     await freshJudge(page, "RescorerTest");
     // Score first participant
     await page.locator("button:has-text('Score')").first().click();
@@ -487,8 +549,14 @@ test.describe("Score Card", () => {
     await page.goto("/card/event-1/p3");
     await page.waitForLoadState("domcontentloaded");
     // May show score card or "no scores" depending on seed
-    const hasScores = await page.locator("text=/\\/20/").isVisible().catch(() => false);
-    const hasNoScores = await page.locator("text=No scores yet").isVisible().catch(() => false);
+    const hasScores = await page
+      .locator("text=/\\/20/")
+      .isVisible()
+      .catch(() => false);
+    const hasNoScores = await page
+      .locator("text=No scores yet")
+      .isVisible()
+      .catch(() => false);
     expect(hasScores || hasNoScores).toBeTruthy();
   });
 
@@ -527,7 +595,7 @@ test.describe("Auth Guard", () => {
   test("judge page works without auth", async ({ page }) => {
     await page.context().clearCookies();
     await page.goto("/score/fair2026");
-    await expect(page.locator("text=STEMScore")).toBeVisible();
+    await expect(page.locator("text=DIT Leaderboard")).toBeVisible();
   });
 
   test("leaderboard works without auth", async ({ page }) => {

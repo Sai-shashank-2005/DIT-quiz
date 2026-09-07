@@ -45,7 +45,7 @@ async function getEvent(id: string) {
     .get();
 
   const judgeNames = new Set(
-    scoresSnap.docs.map((d) => d.data().judgeName as string)
+    scoresSnap.docs.map((d) => d.data().judgeName as string),
   );
 
   return {

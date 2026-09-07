@@ -40,25 +40,27 @@ export function ScoringPage({
   table,
 }: ScoringPageProps) {
   const router = useRouter();
-  const [creativity, setCreativity] = useState(3);
-  const [thoroughness, setThoroughness] = useState(3);
-  const [clarity, setClarity] = useState(3);
-  const [studentIndependence, setStudentIndependence] = useState(3);
+  const [criteriaA, setCriteriaA] = useState(3);
+  const [criteriaB, setCriteriaB] = useState(3);
+  const [criteriaC, setCriteriaC] = useState(3);
+  const [criteriaD, setCriteriaD] = useState(3);
+  const [criteriaE, setCriteriaE] = useState(3);
   const [feedback, setFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const total = creativity + thoroughness + clarity + studentIndependence;
+  const total = criteriaA + criteriaB + criteriaC + criteriaD + criteriaE;
 
   // Get judge name from localStorage
-  const judgeName = typeof window !== "undefined"
-    ? localStorage.getItem(`judge-${eventId}`) || "Judge"
-    : "Judge";
+  const judgeName =
+    typeof window !== "undefined"
+      ? localStorage.getItem(`judge-${eventId}`) || "Judge"
+      : "Judge";
 
   function getScoreColor() {
-    if (total >= 16) return "text-primary";
-    if (total >= 12) return "text-foreground";
+    if (total >= 20) return "text-primary";
+    if (total >= 15) return "text-foreground";
     return "text-muted-foreground";
   }
 
@@ -70,10 +72,11 @@ export function ScoringPage({
       eventId,
       participantId,
       judgeName,
-      creativity,
-      thoroughness,
-      clarity,
-      studentIndependence,
+      criteriaA,
+      criteriaB,
+      criteriaC,
+      criteriaD,
+      criteriaE,
       feedback: feedback || undefined,
     });
 
@@ -125,10 +128,21 @@ export function ScoringPage({
             <motion.div
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
-              transition={{ type: "spring", stiffness: 300, damping: 15, delay: 0.1 }}
+              transition={{
+                type: "spring",
+                stiffness: 300,
+                damping: 15,
+                delay: 0.1,
+              }}
               className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center"
             >
-              <svg className="w-8 h-8 text-primary" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+              <svg
+                className="w-8 h-8 text-primary"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={2.5}
+                stroke="currentColor"
+              >
                 <motion.path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -140,7 +154,7 @@ export function ScoringPage({
               </svg>
             </motion.div>
             <p className="text-lg font-medium">Score submitted!</p>
-            <p className="text-sm text-muted-foreground">{total}/20</p>
+            <p className="text-sm text-muted-foreground">{total}/25</p>
           </motion.div>
         ) : (
           <motion.div
@@ -157,20 +171,29 @@ export function ScoringPage({
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-lg font-semibold">{participantName}</h2>
                     {type === "team" && (
-                      <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">Team</span>
+                      <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">
+                        Team
+                      </span>
                     )}
                     {grade && (
-                      <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded">Grade {grade}</span>
+                      <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded">
+                        Grade {grade}
+                      </span>
                     )}
                   </div>
                   {projectTitle && (
-                    <p className="text-sm text-muted-foreground mt-0.5">{projectTitle}</p>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      {projectTitle}
+                    </p>
                   )}
                   {/* Team members */}
                   {type === "team" && members && members.length > 0 && (
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                       {members.map((m, i) => (
-                        <span key={i} className="text-[10px] bg-primary/5 text-primary/70 px-2 py-0.5 rounded-full">
+                        <span
+                          key={i}
+                          className="text-[10px] bg-primary/5 text-primary/70 px-2 py-0.5 rounded-full"
+                        >
                           {m}
                         </span>
                       ))}
@@ -196,10 +219,11 @@ export function ScoringPage({
 
               {/* Scoring categories */}
               {[
-                { label: "Creativity", value: creativity, set: setCreativity },
-                { label: "Thoroughness", value: thoroughness, set: setThoroughness },
-                { label: "Clarity", value: clarity, set: setClarity },
-                { label: "Student Independence", value: studentIndependence, set: setStudentIndependence },
+                { label: "Criteria A", value: criteriaA, set: setCriteriaA },
+                { label: "Criteria B", value: criteriaB, set: setCriteriaB },
+                { label: "Criteria C", value: criteriaC, set: setCriteriaC },
+                { label: "Criteria D", value: criteriaD, set: setCriteriaD },
+                { label: "Criteria E", value: criteriaE, set: setCriteriaE },
               ].map((cat, i) => (
                 <BlurFade key={cat.label} delay={0.1 + i * 0.06}>
                   <ScoreInput
@@ -239,7 +263,10 @@ export function ScoringPage({
                     className="bg-destructive/10 text-destructive text-sm p-3 rounded-lg flex items-center justify-between overflow-hidden"
                   >
                     <span>{error}</span>
-                    <button onClick={handleSubmit} className="underline font-medium cursor-pointer ml-2 shrink-0">
+                    <button
+                      onClick={handleSubmit}
+                      className="underline font-medium cursor-pointer ml-2 shrink-0"
+                    >
                       Try again?
                     </button>
                   </motion.div>
@@ -257,7 +284,7 @@ export function ScoringPage({
                 >
                   {total}
                 </motion.span>
-                <span className="text-base text-muted-foreground">/20</span>
+                <span className="text-base text-muted-foreground">/25</span>
               </div>
 
               {/* Submit + No Show */}
@@ -270,9 +297,24 @@ export function ScoringPage({
                   >
                     {submitting ? (
                       <span className="flex items-center gap-2">
-                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                        <svg
+                          className="animate-spin h-4 w-4"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                        >
+                          <circle
+                            className="opacity-25"
+                            cx="12"
+                            cy="12"
+                            r="10"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                          />
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                          />
                         </svg>
                         Submitting...
                       </span>
@@ -288,8 +330,18 @@ export function ScoringPage({
                   disabled={submitting}
                   className="w-full h-10 text-sm font-medium text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                 >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={1.5}
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
+                    />
                   </svg>
                   Student Not Present (No Show)
                 </button>

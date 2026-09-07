@@ -46,11 +46,46 @@ async function seed() {
 
   // Create participants (mix of teams and individuals)
   const participants = [
-    { id: "p1", name: "Team Rocket", projectTitle: "Volcano Simulation", grade: "6th", type: "team", members: ["James P.", "Jessie M.", "Meowth T."] },
-    { id: "p2", name: "Solar Sisters", projectTitle: "Solar Panel Optimizer", grade: "8th", type: "team", members: ["Lily Chen", "Maya Patel"] },
-    { id: "p3", name: "Code Wizards", projectTitle: "AI Plant Doctor", grade: "7th", type: "team", members: ["Alex Kim", "Jordan Lee", "Sam Rivera"] },
-    { id: "p4", name: "Sarah Johnson", projectTitle: "Water Filtration System", grade: "6th", type: "individual", members: [] },
-    { id: "p5", name: "Marcus Wright", projectTitle: "Mars Rover Model", grade: "8th", type: "individual", members: [] },
+    {
+      id: "p1",
+      name: "Team Rocket",
+      projectTitle: "Volcano Simulation",
+      grade: "6th",
+      type: "team",
+      members: ["James P.", "Jessie M.", "Meowth T."],
+    },
+    {
+      id: "p2",
+      name: "Solar Sisters",
+      projectTitle: "Solar Panel Optimizer",
+      grade: "8th",
+      type: "team",
+      members: ["Lily Chen", "Maya Patel"],
+    },
+    {
+      id: "p3",
+      name: "Code Wizards",
+      projectTitle: "AI Plant Doctor",
+      grade: "7th",
+      type: "team",
+      members: ["Alex Kim", "Jordan Lee", "Sam Rivera"],
+    },
+    {
+      id: "p4",
+      name: "Sarah Johnson",
+      projectTitle: "Water Filtration System",
+      grade: "6th",
+      type: "individual",
+      members: [],
+    },
+    {
+      id: "p5",
+      name: "Marcus Wright",
+      projectTitle: "Mars Rover Model",
+      grade: "8th",
+      type: "individual",
+      members: [],
+    },
   ];
 
   for (const p of participants) {
@@ -66,14 +101,34 @@ async function seed() {
   console.log(`✓ Created ${participants.length} participants`);
 
   // Create scores from 3 judges
-  // Categories: [creativity, thoroughness, clarity, studentIndependence] (1-5 scale)
+  // Categories: [criteriaA, criteriaB, criteriaC, criteriaD, criteriaE] (1-5 scale)
   const judges = ["Dr. Martinez", "Prof. Chen", "Ms. Johnson"];
   const scoreData: Record<string, number[][]> = {
-    p1: [[4, 3, 5, 4], [3, 4, 4, 3], [5, 3, 4, 4]],
-    p2: [[5, 4, 4, 4], [4, 5, 5, 4], [4, 4, 5, 4]],
-    p3: [[5, 5, 4, 5], [5, 5, 4, 4], [5, 4, 5, 5]],
-    p4: [[4, 4, 3, 5], [3, 4, 4, 4], [4, 5, 4, 5]],
-    p5: [[3, 4, 4, 3], [4, 3, 4, 4], [4, 4, 3, 4]],
+    p1: [
+      [4, 3, 5, 4, 3],
+      [3, 4, 4, 3, 3],
+      [5, 3, 4, 4, 3],
+    ],
+    p2: [
+      [5, 4, 4, 4, 3],
+      [4, 5, 5, 4, 3],
+      [4, 4, 5, 4, 3],
+    ],
+    p3: [
+      [5, 5, 4, 5, 3],
+      [5, 5, 4, 4, 3],
+      [5, 4, 5, 5, 3],
+    ],
+    p4: [
+      [4, 4, 3, 5, 3],
+      [3, 4, 4, 4, 3],
+      [4, 5, 4, 5, 3],
+    ],
+    p5: [
+      [3, 4, 4, 3, 3],
+      [4, 3, 4, 4, 3],
+      [4, 4, 3, 4, 3],
+    ],
   };
 
   const feedbacks: Record<string, string[]> = {
@@ -107,17 +162,18 @@ async function seed() {
   let scoreCount = 0;
   for (const [participantId, scores] of Object.entries(scoreData)) {
     for (let j = 0; j < judges.length; j++) {
-      const [creativity, thoroughness, clarity, studentIndependence] = scores[j];
-      const total = creativity + thoroughness + clarity + studentIndependence;
+      const [criteriaA, criteriaB, criteriaC, criteriaD, criteriaE] = scores[j];
+      const total = criteriaA + criteriaB + criteriaC + criteriaD + criteriaE;
       const scoreId = `${judges[j].toLowerCase().replace(/\s+/g, "-")}_${participantId}`;
 
       await eventRef.collection("scores").doc(scoreId).set({
         participantId,
         judgeName: judges[j],
-        creativity,
-        thoroughness,
-        clarity,
-        studentIndependence,
+        criteriaA,
+        criteriaB,
+        criteriaC,
+        criteriaD,
+        criteriaE,
         feedback: feedbacks[participantId][j],
         total,
         submittedAt: new Date().toISOString(),

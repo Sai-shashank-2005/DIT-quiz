@@ -61,7 +61,7 @@ export default async function DashboardPage() {
   return (
     <div className="min-h-dvh bg-background flex flex-col">
       <AppHeader
-        title="STEMScore"
+        title="DIT Leaderboard"
         subtitle="Admin Dashboard"
         rightAction={
           <form action={handleLogout}>
@@ -79,7 +79,9 @@ export default async function DashboardPage() {
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-semibold">Events</h2>
           <Link href="/admin/event/new">
-            <Button size="sm" className="cursor-pointer">+ New Event</Button>
+            <Button size="sm" className="cursor-pointer">
+              + New Event
+            </Button>
           </Link>
         </div>
 

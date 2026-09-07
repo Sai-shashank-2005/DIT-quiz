@@ -5,10 +5,11 @@ function makeScore(overrides: Partial<Score> = {}): Score {
   return {
     participantId: "p1",
     judgeName: "Judge A",
-    creativity: 4,
-    thoroughness: 3,
-    clarity: 5,
-    studentIndependence: 4,
+    criteriaA: 4,
+    criteriaB: 3,
+    criteriaC: 5,
+    criteriaD: 4,
+    criteriaE: 0,
     total: 16,
     feedback: "Good work",
     ...overrides,
@@ -18,17 +19,33 @@ function makeScore(overrides: Partial<Score> = {}): Score {
 describe("aggregateScores", () => {
   it("computes correct averages for multiple judges", () => {
     const scores: Score[] = [
-      makeScore({ judgeName: "A", creativity: 4, thoroughness: 3, clarity: 5, studentIndependence: 4, total: 16 }),
-      makeScore({ judgeName: "B", creativity: 2, thoroughness: 4, clarity: 3, studentIndependence: 3, total: 12 }),
+      makeScore({
+        judgeName: "A",
+        criteriaA: 4,
+        criteriaB: 3,
+        criteriaC: 5,
+        criteriaD: 4,
+        criteriaE: 0,
+        total: 16,
+      }),
+      makeScore({
+        judgeName: "B",
+        criteriaA: 2,
+        criteriaB: 4,
+        criteriaC: 3,
+        criteriaD: 3,
+        criteriaE: 0,
+        total: 12,
+      }),
     ];
 
     const result = aggregateScores(scores);
     const p1 = result.get("p1")!;
 
-    expect(p1.avgCreativity).toBe(3);
-    expect(p1.avgThoroughness).toBe(3.5);
-    expect(p1.avgClarity).toBe(4);
-    expect(p1.avgStudentIndependence).toBe(3.5);
+    expect(p1.avgCriteriaA).toBe(3);
+    expect(p1.avgCriteriaB).toBe(3.5);
+    expect(p1.avgCriteriaC).toBe(4);
+    expect(p1.avgCriteriaD).toBe(3.5);
     expect(p1.avgTotal).toBe(14);
     expect(p1.judgeCount).toBe(2);
   });
@@ -40,23 +57,35 @@ describe("aggregateScores", () => {
 
   it("returns raw scores when single judge", () => {
     const scores: Score[] = [
-      makeScore({ creativity: 5, thoroughness: 4, clarity: 3, studentIndependence: 2, total: 14 }),
+      makeScore({
+        criteriaA: 5,
+        criteriaB: 4,
+        criteriaC: 3,
+        criteriaD: 2,
+        criteriaE: 0,
+        total: 14,
+      }),
     ];
 
     const result = aggregateScores(scores);
     const p1 = result.get("p1")!;
 
-    expect(p1.avgCreativity).toBe(5);
-    expect(p1.avgThoroughness).toBe(4);
-    expect(p1.avgClarity).toBe(3);
-    expect(p1.avgStudentIndependence).toBe(2);
+    expect(p1.avgCriteriaA).toBe(5);
+    expect(p1.avgCriteriaB).toBe(4);
+    expect(p1.avgCriteriaC).toBe(3);
+    expect(p1.avgCriteriaD).toBe(2);
     expect(p1.judgeCount).toBe(1);
   });
 
   it("groups by participantId", () => {
     const scores: Score[] = [
       makeScore({ participantId: "p1", judgeName: "A", total: 16 }),
-      makeScore({ participantId: "p2", judgeName: "A", creativity: 3, total: 14 }),
+      makeScore({
+        participantId: "p2",
+        judgeName: "A",
+        criteriaA: 3,
+        total: 14,
+      }),
       makeScore({ participantId: "p1", judgeName: "B", total: 16 }),
     ];
 

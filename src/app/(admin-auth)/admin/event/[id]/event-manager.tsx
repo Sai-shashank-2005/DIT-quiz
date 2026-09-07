@@ -16,14 +16,9 @@ interface Participant {
   id: string;
   name: string;
   projectTitle: string;
-  grade?: string;
   type?: string;
   members?: string[];
-  parentEmail?: string;
-  needsOutlet?: boolean;
   projectCategory?: string;
-  table?: number;
-  location?: number;
 }
 
 export function EventManager({
@@ -49,11 +44,6 @@ export function EventManager({
     return (
       p.name.toLowerCase().includes(q) ||
       (p.projectTitle || "").toLowerCase().includes(q) ||
-      (p.members || []).some((m) => m.toLowerCase().includes(q)) ||
-      (p.grade || "").toLowerCase().includes(q) ||
-      (p.location && String(p.location).includes(q)) ||
-      (p.table && String(p.table).includes(q)) ||
-      (p.parentEmail || "").toLowerCase().includes(q) ||
       (p.projectCategory || "").toLowerCase().includes(q)
     );
   });
@@ -102,16 +92,11 @@ export function EventManager({
     } else {
       const name = formData.get("name") as string;
       const projectTitle = formData.get("projectTitle") as string;
-      const grade = (formData.get("grade") as string) || "";
-      const parentEmail = (formData.get("parentEmail") as string) || "";
-      const needsOutlet = formData.get("needsOutlet") === "true";
       const projectCategory = (formData.get("projectCategory") as string) || "";
-      const table = formData.get("table") ? Number(formData.get("table")) : undefined;
-      const location = formData.get("location") ? Number(formData.get("location")) : undefined;
       const members = isTeam ? memberInputs.filter((m) => m.trim()) : [];
       setParticipants((prev) => [
         ...prev,
-        { id: result.id!, name, projectTitle, grade, type: isTeam ? "team" : "individual", members, parentEmail, needsOutlet, projectCategory, table, location },
+        { id: result.id!, name, projectTitle, type: isTeam ? "team" : "individual", members, projectCategory },
       ]);
       toast.success(`${name} added`);
       setMemberInputs(["", "", ""]);
@@ -170,7 +155,6 @@ export function EventManager({
       table: headers.findIndex((h) => h === "table"),
       names: headers.findIndex((h) => h.includes("participantname") || h === "name" || h === "names"),
       teamCount: headers.findIndex((h) => h.includes("teamcount") || h.includes("team count") || h === "count"),
-      grade: headers.findIndex((h) => h.includes("grade")),
       teacher: headers.findIndex((h) => h.includes("teacher")),
       project: headers.findIndex((h) => h.includes("project name")),
       category: headers.findIndex((h) => h.includes("category")),
@@ -202,9 +186,7 @@ export function EventManager({
       const projectTitle = hasKnownHeaders
         ? (colMap.project !== -1 ? parts[colMap.project] || "" : "")
         : (parts[1] || "");
-      const grade = hasKnownHeaders
-        ? (colMap.grade !== -1 ? parts[colMap.grade] || "" : "")
-        : (parts[2] || "");
+
       const parentEmail = hasKnownHeaders
         ? (colMap.email !== -1 ? parts[colMap.email] || "" : "")
         : "";
@@ -212,12 +194,7 @@ export function EventManager({
         ? (colMap.power !== -1 ? parts[colMap.power] || "" : "")
         : "";
       const needsOutlet = powerVal.toLowerCase() === "yes";
-      const location = hasKnownHeaders && colMap.location !== -1 && parts[colMap.location]
-        ? Number(parts[colMap.location]) || undefined
-        : undefined;
-      const table = hasKnownHeaders && colMap.table !== -1 && parts[colMap.table]
-        ? Number(parts[colMap.table]) || undefined
-        : undefined;
+
       const projectCategory = hasKnownHeaders
         ? (colMap.category !== -1 ? parts[colMap.category] || "" : "")
         : "";
@@ -245,12 +222,7 @@ export function EventManager({
       const formData = new FormData();
       formData.set("name", displayName);
       formData.set("projectTitle", projectTitle || "");
-      formData.set("grade", grade);
-      formData.set("parentEmail", parentEmail);
-      formData.set("needsOutlet", needsOutlet ? "true" : "false");
       formData.set("projectCategory", projectCategory);
-      if (location) formData.set("location", String(location));
-      if (table) formData.set("table", String(table));
       if (isTeamEntry) {
         formData.set("type", "team");
         formData.set("members", members.join(","));
@@ -266,14 +238,9 @@ export function EventManager({
             id: result.id!,
             name: displayName,
             projectTitle: projectTitle || "",
-            grade,
             type: isTeamEntry ? "team" : "individual",
             members,
-            parentEmail,
-            needsOutlet,
             projectCategory,
-            table,
-            location,
           },
         ]);
         added++;
@@ -375,13 +342,6 @@ export function EventManager({
                 <Label htmlFor="projectTitle" className="text-xs">Project Title</Label>
                 <Input id="projectTitle" name="projectTitle" placeholder="e.g. Volcano Simulation" required className="h-10" />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="grade" className="text-xs">Grade</Label>
-                <Input id="grade" name="grade" placeholder={isTeam ? "Highest grade" : "e.g. 6th"} className="h-10" />
-                {isTeam && (
-                  <p className="text-[10px] text-muted-foreground">Use the highest grade number in the team</p>
-                )}
-              </div>
             </div>
 
             {/* Team members */}
@@ -430,21 +390,7 @@ export function EventManager({
               )}
             </AnimatePresence>
 
-            {/* Additional fields */}
-            <div className="grid grid-cols-[1fr_80px_80px] gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="parentEmail" className="text-xs">Parent Email <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                <Input id="parentEmail" name="parentEmail" type="email" placeholder="parent@email.com" className="h-10" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="table" className="text-xs">Table #</Label>
-                <Input id="table" name="table" type="number" min={1} placeholder="1" className="h-10" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="location" className="text-xs">Location #</Label>
-                <Input id="location" name="location" type="number" min={1} placeholder="1" className="h-10" />
-              </div>
-            </div>
+
 
             <div className="space-y-1.5">
               <Label className="text-xs">Project Categories <span className="text-muted-foreground font-normal">(optional, select all that apply)</span></Label>
@@ -469,10 +415,7 @@ export function EventManager({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <input type="checkbox" id="needsOutlet" name="needsOutlet" value="true" className="h-4 w-4 rounded border-input cursor-pointer accent-primary" />
-              <Label htmlFor="needsOutlet" className="text-xs cursor-pointer">Needs electrical outlet</Label>
-            </div>
+
 
             <div className="flex gap-2 items-center">
               <Button type="submit" disabled={adding} size="sm" className="cursor-pointer">
@@ -609,7 +552,6 @@ export function EventManager({
                             </div>
                             <div className="text-xs text-muted-foreground mt-0.5">
                               {p.projectTitle && <span>{p.projectTitle}</span>}
-                              {p.grade && <span className="ml-1.5">· Grade {p.grade}</span>}
                               {p.projectCategory && <span className="ml-1.5">· {p.projectCategory}</span>}
                             </div>
                           </div>
@@ -645,21 +587,7 @@ export function EventManager({
                             </div>
                           ))}
                         </div>
-                        {/* Badges */}
-                        <div className="flex items-center gap-2 mt-2 flex-wrap">
-                          {p.location && (
-                            <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">Loc {p.location}</span>
-                          )}
-                          {p.table && (
-                            <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">Table {p.table}</span>
-                          )}
-                          {p.needsOutlet && (
-                            <span className="text-[10px] bg-orange-50 text-orange-600 px-1.5 py-0.5 rounded font-medium">Outlet</span>
-                          )}
-                          {p.parentEmail && (
-                            <span className="text-[10px] text-muted-foreground/50 truncate max-w-[180px]">{p.parentEmail}</span>
-                          )}
-                        </div>
+
                       </motion.div>
                     ))}
                   </AnimatePresence>
@@ -691,14 +619,9 @@ export function EventManager({
                           <div className="font-medium text-sm">{p.name}</div>
                           <div className="text-xs text-muted-foreground mt-0.5">
                             {p.projectTitle && <span>{p.projectTitle}</span>}
-                            {p.grade && <span className="ml-1.5">· Grade {p.grade}</span>}
                             {p.projectCategory && <span className="ml-1.5">· {p.projectCategory}</span>}
                           </div>
-                          <div className="flex items-center gap-2 mt-1 flex-wrap">
-                            {p.location && <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">Loc {p.location}</span>}
-                            {p.table && <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">Table {p.table}</span>}
-                            {p.needsOutlet && <span className="text-[10px] bg-orange-50 text-orange-600 px-1.5 py-0.5 rounded font-medium">Outlet</span>}
-                          </div>
+
                         </div>
                         <button
                           onClick={() => handleDelete(p)}
@@ -748,7 +671,6 @@ export function EventManager({
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
                       {p.projectTitle && <span>{p.projectTitle}</span>}
-                      {p.grade && <span className="ml-1.5">· Grade {p.grade}</span>}
                       {p.projectCategory && <span className="ml-1.5">· {p.projectCategory}</span>}
                     </div>
                     {/* Team members shown inline */}
@@ -761,13 +683,7 @@ export function EventManager({
                         ))}
                       </div>
                     )}
-                    {/* Badges row */}
-                    <div className="flex items-center gap-2 mt-1 flex-wrap">
-                      {p.location && <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">Loc {p.location}</span>}
-                      {p.table && <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">Table {p.table}</span>}
-                      {p.needsOutlet && <span className="text-[10px] bg-orange-50 text-orange-600 px-1.5 py-0.5 rounded font-medium">Outlet</span>}
-                      {p.parentEmail && <span className="text-[10px] text-muted-foreground/50 truncate max-w-[150px]">{p.parentEmail}</span>}
-                    </div>
+
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                     <button

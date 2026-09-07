@@ -40,9 +40,15 @@ export async function addParticipant(eventId: string, formData: FormData) {
 
   const membersRaw = formData.get("members") as string | null;
   const members = membersRaw
-    ? membersRaw.split(",").map((m) => m.trim()).filter(Boolean)
+    ? membersRaw
+        .split(",")
+        .map((m) => m.trim())
+        .filter(Boolean)
     : [];
-  const type = members.length > 0 ? "team" : ((formData.get("type") as string) || "individual");
+  const type =
+    members.length > 0
+      ? "team"
+      : (formData.get("type") as string) || "individual";
 
   const parsed = participantSchema.safeParse({
     name: formData.get("name"),
@@ -54,14 +60,20 @@ export async function addParticipant(eventId: string, formData: FormData) {
     needsOutlet: formData.get("needsOutlet") === "true",
     projectCategory: formData.get("projectCategory") || "",
     table: formData.get("table") ? Number(formData.get("table")) : undefined,
-    location: formData.get("location") ? Number(formData.get("location")) : undefined,
+    location: formData.get("location")
+      ? Number(formData.get("location"))
+      : undefined,
   });
 
   if (!parsed.success) {
     return { error: parsed.error.message };
   }
 
-  if (parsed.data.type === "team" && parsed.data.members && parsed.data.members.length > 4) {
+  if (
+    parsed.data.type === "team" &&
+    parsed.data.members &&
+    parsed.data.members.length > 4
+  ) {
     return { error: "A team can have no more than 4 members" };
   }
 
@@ -74,14 +86,9 @@ export async function addParticipant(eventId: string, formData: FormData) {
   await participantRef.set({
     name: parsed.data.name,
     projectTitle: parsed.data.projectTitle,
-    grade: parsed.data.grade || "",
     type: parsed.data.type,
     members: parsed.data.members || [],
-    parentEmail: parsed.data.parentEmail || "",
-    needsOutlet: parsed.data.needsOutlet || false,
     projectCategory: parsed.data.projectCategory || "",
-    table: parsed.data.table || null,
-    location: parsed.data.location || null,
     createdAt: new Date().toISOString(),
   });
 
@@ -102,7 +109,7 @@ export async function updateParticipant(
     projectCategory?: string;
     table?: number;
     location?: number;
-  }
+  },
 ) {
   const uid = await getSessionUid();
   if (!uid) return { error: "Not authenticated" };
@@ -128,7 +135,10 @@ export async function updateParticipant(
   return { success: true };
 }
 
-export async function deleteParticipant(eventId: string, participantId: string) {
+export async function deleteParticipant(
+  eventId: string,
+  participantId: string,
+) {
   const uid = await getSessionUid();
   if (!uid) return { error: "Not authenticated" };
 
@@ -165,7 +175,7 @@ export async function deleteEvent(eventId: string) {
 
 export async function updateLeaderboardMode(
   eventId: string,
-  mode: "hidden" | "live" | "revealed"
+  mode: "hidden" | "live" | "revealed",
 ) {
   const uid = await getSessionUid();
   if (!uid) return { error: "Not authenticated" };

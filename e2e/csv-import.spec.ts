@@ -54,7 +54,9 @@ test.describe("CSV Import - Individuals", () => {
     await createEventAndImport(page);
   });
 
-  test("Ali shoaib imported as individual with correct data", async ({ page }) => {
+  test("Ali shoaib imported as individual with correct data", async ({
+    page,
+  }) => {
     await expect(page.locator("text=Ali shoaib")).toBeVisible();
     await expect(page.locator("text=Solo").first()).toBeVisible();
   });
@@ -111,7 +113,9 @@ test.describe("CSV Import - Teams", () => {
     await expect(page.locator("text=Lava lamp").first()).toBeVisible();
   });
 
-  test("team without project name gets Team#Location name", async ({ page }) => {
+  test("team without project name gets Team#Location name", async ({
+    page,
+  }) => {
     // "Mahat, Feodor, Ashvik" at location 19 with no project
     await expect(page.locator("text=Team#19")).toBeVisible();
   });
@@ -135,7 +139,9 @@ test.describe("CSV Import - Teams", () => {
   });
 
   test("4-member team shows all members", async ({ page }) => {
-    await expect(page.getByText("5 Seconds rule - Myth Or Fact").first()).toBeVisible();
+    await expect(
+      page.getByText("5 Seconds rule - Myth Or Fact").first(),
+    ).toBeVisible();
     await expect(page.locator("text=Viraj").first()).toBeVisible();
     await expect(page.locator("text=Anay").first()).toBeVisible();
     await expect(page.locator("text=Advaith").first()).toBeVisible();
@@ -165,16 +171,22 @@ test.describe("CSV Import - Specific Rows", () => {
     await createEventAndImport(page);
   });
 
-  test("row 5: Aadhi Om Prakash, Ahir Rakshit → team Lava lamp", async ({ page }) => {
+  test("row 5: Aadhi Om Prakash, Ahir Rakshit → team Lava lamp", async ({
+    page,
+  }) => {
     await page.locator('button[aria-label="Team view"]').click();
     await expect(page.locator("text=Lava lamp").first()).toBeVisible();
     await expect(page.locator("text=Aadhi Om Prakash")).toBeVisible();
     await expect(page.locator("text=Ahir Rakshit")).toBeVisible();
   });
 
-  test("row 6: Abhay Yagaty, Hendricks Hunter → team Poly density", async ({ page }) => {
+  test("row 6: Abhay Yagaty, Hendricks Hunter → team Poly density", async ({
+    page,
+  }) => {
     await page.locator('button[aria-label="Team view"]').click();
-    await expect(page.getByText("Poly density bottle experiment").first()).toBeVisible();
+    await expect(
+      page.getByText("Poly density bottle experiment").first(),
+    ).toBeVisible();
     await expect(page.locator("text=Abhay Yagaty")).toBeVisible();
     await expect(page.locator("text=Hendricks Hunter")).toBeVisible();
   });
@@ -196,11 +208,15 @@ test.describe("CSV Import - Specific Rows", () => {
 
   test("row 43: 4-member team with project name", async ({ page }) => {
     await page.locator('button[aria-label="Team view"]').click();
-    await expect(page.getByText("5 Seconds rule - Myth Or Fact").first()).toBeVisible();
+    await expect(
+      page.getByText("5 Seconds rule - Myth Or Fact").first(),
+    ).toBeVisible();
     await expect(page.locator("text=4 members")).toBeVisible();
   });
 
-  test("row 62: 3-member team Krish, Ansh, Avyukt → Team#63 (TBD project)", async ({ page }) => {
+  test("row 62: 3-member team Krish, Ansh, Avyukt → Team#63 (TBD project)", async ({
+    page,
+  }) => {
     await page.locator('button[aria-label="Team view"]').click();
     await expect(page.locator("text=Team#63")).toBeVisible();
     await expect(page.locator("text=Krish Shrotriya")).toBeVisible();
@@ -208,14 +224,18 @@ test.describe("CSV Import - Specific Rows", () => {
     await expect(page.locator("text=Avyukt Iyer")).toBeVisible();
   });
 
-  test("row 68: Eshan Krishnan, Advik Gaur → team Music & Science with outlet", async ({ page }) => {
+  test("row 68: Eshan Krishnan, Advik Gaur → team Music & Science with outlet", async ({
+    page,
+  }) => {
     await page.locator('button[aria-label="Team view"]').click();
     await expect(page.getByText("Music & Science").first()).toBeVisible();
     await expect(page.locator("text=Eshan Krishnan")).toBeVisible();
     await expect(page.locator("text=Advik Gaur")).toBeVisible();
   });
 
-  test("Anya Chakaravarthi imported as individual at Loc 58", async ({ page }) => {
+  test("Anya Chakaravarthi imported as individual at Loc 58", async ({
+    page,
+  }) => {
     await expect(page.locator("text=Anya Chakaravarthi")).toBeVisible();
     await expect(page.locator("text=Stem scorer app")).toBeVisible();
   });

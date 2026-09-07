@@ -1,10 +1,11 @@
 export interface Score {
   participantId: string;
   judgeName: string;
-  creativity: number;
-  thoroughness: number;
-  clarity: number;
-  studentIndependence: number;
+  criteriaA: number;
+  criteriaB: number;
+  criteriaC: number;
+  criteriaD: number;
+  criteriaE: number;
   feedback?: string;
   total: number;
   noShow?: boolean;
@@ -12,10 +13,11 @@ export interface Score {
 
 export interface ParticipantScore {
   participantId: string;
-  avgCreativity: number;
-  avgThoroughness: number;
-  avgClarity: number;
-  avgStudentIndependence: number;
+  avgCriteriaA: number;
+  avgCriteriaB: number;
+  avgCriteriaC: number;
+  avgCriteriaD: number;
+  avgCriteriaE: number;
   avgTotal: number;
   judgeCount: number;
   noShowCount: number;
@@ -25,7 +27,9 @@ export interface ParticipantScore {
 
 import { assignRibbon } from "@/lib/schemas";
 
-export function aggregateScores(scores: Score[]): Map<string, ParticipantScore> {
+export function aggregateScores(
+  scores: Score[],
+): Map<string, ParticipantScore> {
   const byParticipant = new Map<string, Score[]>();
 
   for (const score of scores) {
@@ -44,14 +48,21 @@ export function aggregateScores(scores: Score[]): Map<string, ParticipantScore> 
     const sum = (fn: (s: Score) => number) =>
       actualScores.reduce((acc, s) => acc + fn(s), 0);
 
-    const avgTotal = n > 0 ? Math.round((sum((s) => s.total) / n) * 10) / 10 : 0;
+    const avgTotal =
+      n > 0 ? Math.round((sum((s) => s.total) / n) * 10) / 10 : 0;
 
     results.set(participantId, {
       participantId,
-      avgCreativity: n > 0 ? Math.round((sum((s) => s.creativity) / n) * 10) / 10 : 0,
-      avgThoroughness: n > 0 ? Math.round((sum((s) => s.thoroughness) / n) * 10) / 10 : 0,
-      avgClarity: n > 0 ? Math.round((sum((s) => s.clarity) / n) * 10) / 10 : 0,
-      avgStudentIndependence: n > 0 ? Math.round((sum((s) => s.studentIndependence) / n) * 10) / 10 : 0,
+      avgCriteriaA:
+        n > 0 ? Math.round((sum((s) => s.criteriaA) / n) * 10) / 10 : 0,
+      avgCriteriaB:
+        n > 0 ? Math.round((sum((s) => s.criteriaB) / n) * 10) / 10 : 0,
+      avgCriteriaC:
+        n > 0 ? Math.round((sum((s) => s.criteriaC) / n) * 10) / 10 : 0,
+      avgCriteriaD:
+        n > 0 ? Math.round((sum((s) => s.criteriaD) / n) * 10) / 10 : 0,
+      avgCriteriaE:
+        n > 0 ? Math.round((sum((s) => s.criteriaE) / n) * 10) / 10 : 0,
       avgTotal,
       judgeCount: participantScores.length,
       noShowCount,

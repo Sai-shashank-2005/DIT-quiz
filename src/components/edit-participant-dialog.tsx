@@ -17,14 +17,9 @@ interface Participant {
   id: string;
   name: string;
   projectTitle: string;
-  grade?: string;
   type?: string;
   members?: string[];
-  parentEmail?: string;
-  needsOutlet?: boolean;
   projectCategory?: string;
-  table?: number;
-  location?: number;
 }
 
 interface EditParticipantDialogProps {
@@ -44,12 +39,7 @@ export function EditParticipantDialog({
 }: EditParticipantDialogProps) {
   const [name, setName] = useState(participant.name);
   const [projectTitle, setProjectTitle] = useState(participant.projectTitle || "");
-  const [grade, setGrade] = useState(participant.grade || "");
-  const [parentEmail, setParentEmail] = useState(participant.parentEmail || "");
-  const [needsOutlet, setNeedsOutlet] = useState(participant.needsOutlet || false);
   const [projectCategory, setProjectCategory] = useState(participant.projectCategory || "");
-  const [table, setTable] = useState(participant.table?.toString() || "");
-  const [location, setLocation] = useState(participant.location?.toString() || "");
   const [isTeam, setIsTeam] = useState(participant.type === "team");
   const [members, setMembers] = useState<string[]>(
     participant.members && participant.members.length > 0
@@ -88,14 +78,9 @@ export function EditParticipantDialog({
     const result = await updateParticipant(eventId, participant.id, {
       name: name.trim(),
       projectTitle: projectTitle.trim(),
-      grade: grade.trim(),
       type: isTeam ? "team" : "individual",
       members: cleanMembers,
-      parentEmail: parentEmail.trim(),
-      needsOutlet,
       projectCategory: projectCategory.trim(),
-      table: table ? Number(table) : undefined,
-      location: location ? Number(location) : undefined,
     });
 
     setSaving(false);
@@ -110,14 +95,9 @@ export function EditParticipantDialog({
       ...participant,
       name: name.trim(),
       projectTitle: projectTitle.trim(),
-      grade: grade.trim(),
       type: isTeam ? "team" : "individual",
       members: cleanMembers,
-      parentEmail: parentEmail.trim(),
-      needsOutlet,
       projectCategory: projectCategory.trim(),
-      table: table ? Number(table) : undefined,
-      location: location ? Number(location) : undefined,
     });
     onClose();
   }
@@ -164,13 +144,7 @@ export function EditParticipantDialog({
             <Input value={projectTitle} onChange={(e) => setProjectTitle(e.target.value)} className="h-10" />
           </div>
 
-          {/* Grade (individuals only) */}
-          {!isTeam && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">Grade</Label>
-              <Input value={grade} onChange={(e) => setGrade(e.target.value)} className="h-10" placeholder="e.g. 3" />
-            </div>
-          )}
+
 
           {/* Team members */}
           {isTeam && (
@@ -205,21 +179,7 @@ export function EditParticipantDialog({
             </div>
           )}
 
-          {/* Email + Table + Location */}
-          <div className="grid grid-cols-[1fr_70px_70px] gap-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs">Parent Email</Label>
-              <Input value={parentEmail} onChange={(e) => setParentEmail(e.target.value)} type="email" className="h-10" />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Table</Label>
-              <Input value={table} onChange={(e) => setTable(e.target.value)} type="number" min={1} className="h-10" />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Location</Label>
-              <Input value={location} onChange={(e) => setLocation(e.target.value)} type="number" min={1} className="h-10" />
-            </div>
-          </div>
+
 
           {/* Category */}
           <div className="space-y-1.5">
@@ -227,16 +187,7 @@ export function EditParticipantDialog({
             <Input value={projectCategory} onChange={(e) => setProjectCategory(e.target.value)} className="h-10" />
           </div>
 
-          {/* Outlet */}
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={needsOutlet}
-              onChange={(e) => setNeedsOutlet(e.target.checked)}
-              className="h-4 w-4 rounded border-input cursor-pointer accent-primary"
-            />
-            <Label className="text-xs cursor-pointer">Needs electrical outlet</Label>
-          </div>
+
 
           {/* Actions */}
           <div className="flex gap-2 pt-2">

@@ -1,4 +1,4 @@
-# STEMScore
+# DIT Leaderboard
 
 QR code-based scoring for STEM competitions. Judges scan a QR code, enter their name, and start scoring in under 10 seconds. No accounts, no app downloads, no training.
 
@@ -61,7 +61,7 @@ Admin creates event → Prints QR code → Judges scan & score → Leaderboard u
 ```bash
 # Clone and install
 git clone <repo-url>
-cd stem-score
+cd dit-leaderboard
 npm install
 
 # Start Firebase Emulator
@@ -76,11 +76,11 @@ npm run dev
 
 ### Local URLs
 
-| | |
-|---|---|
-| **App** | http://localhost:3000 |
-| **Judge URL** | http://localhost:3000/score/fair2026 |
-| **Emulator UI** | http://localhost:4000 |
+|                 |                                      |
+| --------------- | ------------------------------------ |
+| **App**         | http://localhost:3000                |
+| **Judge URL**   | http://localhost:3000/score/fair2026 |
+| **Emulator UI** | http://localhost:4000                |
 
 ### Environment Variables
 
@@ -101,7 +101,7 @@ ADMIN_PASSWORD=your-secure-password
 
 Supports two formats:
 
-**STEM Fair format** (comma-separated with quoted team names):
+**Hackathon format** (comma-separated with quoted team names):
 
 ```csv
 Email,Power Needed,Location,Table,ParticipantNames,TeamCount,Grade(s),Teacher(s),Project Name,Project Category
@@ -120,14 +120,15 @@ Teams are auto-detected when `TeamCount > 1` or names contain commas. Teams with
 
 ## Scoring Rubric
 
-| Criteria | Advanced (4-5) | Competent (3) | Developing (1-2) |
-|----------|---------------|---------------|-------------------|
-| **Creativity** | New concept beyond grade level | Concept at grade level | Concept below grade level |
-| **Thoroughness** | Thorough explanation | Some explanation | Very little explanation |
-| **Clarity** | Visually appealing, clear demo | Clear presentation | Basic/unclear presentation |
-| **Student Independence** | Understands concepts, answers questions | Some understanding | Cannot answer questions |
+| Criteria                 | Advanced (4-5)                          | Competent (3)          | Developing (1-2)           |
+| ------------------------ | --------------------------------------- | ---------------------- | -------------------------- |
+| **Creativity**           | New concept beyond grade level          | Concept at grade level | Concept below grade level  |
+| **Thoroughness**         | Thorough explanation                    | Some explanation       | Very little explanation    |
+| **Clarity**              | Visually appealing, clear demo          | Clear presentation     | Basic/unclear presentation |
+| **Student Independence** | Understands concepts, answers questions | Some understanding     | Cannot answer questions    |
 
 **Ribbon Awards:**
+
 - **Outstanding** (16-20 points)
 - **Achievement** (9-15 points)
 - **Participation** (1-8 points)
@@ -151,7 +152,7 @@ npx playwright test e2e/csv-import.spec.ts
 ## Project Structure
 
 ```
-stem-score/
+dit-leaderboard/
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx                          # Landing page

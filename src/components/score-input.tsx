@@ -12,7 +12,8 @@ interface ScoreInputProps {
 function getScoreColor(n: number, selected: boolean) {
   if (selected) {
     if (n <= 2) return "bg-red-500/90 text-white shadow-sm shadow-red-500/20";
-    if (n === 3) return "bg-amber-400/90 text-amber-950 shadow-sm shadow-amber-400/20";
+    if (n === 3)
+      return "bg-amber-400/90 text-amber-950 shadow-sm shadow-amber-400/20";
     return "bg-emerald-500/90 text-white shadow-sm shadow-emerald-500/20";
   }
   // Subtle tint for filled values below selected
@@ -43,7 +44,10 @@ export function ScoreInput({ label, value, onChange }: ScoreInputProps) {
           initial={{ scale: 1.3, opacity: 0.7 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: "spring", stiffness: 400, damping: 15 }}
-          className={cn("text-sm tabular-nums font-semibold", getValueColor(value))}
+          className={cn(
+            "text-sm tabular-nums font-semibold",
+            getValueColor(value),
+          )}
         >
           {value}/5
         </motion.span>
@@ -62,7 +66,10 @@ export function ScoreInput({ label, value, onChange }: ScoreInputProps) {
               aria-label={`${label}: ${n} out of 5`}
               onClick={() => {
                 onChange(n);
-                if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+                if (
+                  typeof navigator !== "undefined" &&
+                  "vibrate" in navigator
+                ) {
                   navigator.vibrate(10);
                 }
               }}
@@ -74,8 +81,8 @@ export function ScoreInput({ label, value, onChange }: ScoreInputProps) {
                 isSelected
                   ? getScoreColor(n, true)
                   : isFilled
-                  ? getScoreColor(n, false)
-                  : "bg-muted text-muted-foreground hover:bg-muted/70"
+                    ? getScoreColor(n, false)
+                    : "bg-muted text-muted-foreground hover:bg-muted/70",
               )}
             >
               {n}

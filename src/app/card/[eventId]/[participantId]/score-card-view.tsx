@@ -16,10 +16,11 @@ import { cn } from "@/lib/utils";
 import { getScoreLevel, RIBBONS, assignRibbon } from "@/lib/schemas";
 
 interface Stats {
-  avgCreativity: number;
-  avgThoroughness: number;
-  avgClarity: number;
-  avgStudentIndependence: number;
+  avgCriteriaA: number;
+  avgCriteriaB: number;
+  avgCriteriaC: number;
+  avgCriteriaD: number;
+  avgCriteriaE: number;
   avgTotal: number;
   judgeCount: number;
   feedbacks: { judgeName: string; text: string }[];
@@ -27,10 +28,11 @@ interface Stats {
 
 interface JudgeScore {
   judgeName: string;
-  creativity: number;
-  thoroughness: number;
-  clarity: number;
-  studentIndependence: number;
+  criteriaA: number;
+  criteriaB: number;
+  criteriaC: number;
+  criteriaD: number;
+  criteriaE: number;
   total: number;
   feedback: string;
 }
@@ -57,34 +59,50 @@ export function ScoreCardView({
       <div className="min-h-dvh bg-background flex flex-col">
         <AppHeader title={participantName} backLabel="Back" />
         <div className="flex-1 flex items-center justify-center p-6">
-        <BlurFade>
-          <div className="text-center space-y-3">
-            <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto">
-              <svg className="w-7 h-7 text-muted-foreground" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
+          <BlurFade>
+            <div className="text-center space-y-3">
+              <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto">
+                <svg
+                  className="w-7 h-7 text-muted-foreground"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={1.5}
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+              </div>
+              <p className="text-lg font-medium">No scores yet</p>
+              <p className="text-sm text-muted-foreground max-w-[240px] mx-auto">
+                Scores for {participantName} will appear here once judges submit
+                their evaluations.
+              </p>
             </div>
-            <p className="text-lg font-medium">No scores yet</p>
-            <p className="text-sm text-muted-foreground max-w-[240px] mx-auto">
-              Scores for {participantName} will appear here once judges submit their evaluations.
-            </p>
-          </div>
-        </BlurFade>
+          </BlurFade>
         </div>
       </div>
     );
   }
 
   const radarData = [
-    { category: "Creativity", score: stats.avgCreativity, fullMark: 5 },
-    { category: "Thoroughness", score: stats.avgThoroughness, fullMark: 5 },
-    { category: "Clarity", score: stats.avgClarity, fullMark: 5 },
-    { category: "Independence", score: stats.avgStudentIndependence, fullMark: 5 },
+    { category: "Criteria A", score: stats.avgCriteriaA, fullMark: 5 },
+    { category: "Criteria B", score: stats.avgCriteriaB, fullMark: 5 },
+    { category: "Criteria C", score: stats.avgCriteriaC, fullMark: 5 },
+    { category: "Criteria D", score: stats.avgCriteriaD, fullMark: 5 },
+    { category: "Criteria E", score: stats.avgCriteriaE, fullMark: 5 },
   ];
 
   return (
     <div className="min-h-dvh bg-background relative overflow-hidden flex flex-col">
-      <AppHeader title={participantName} subtitle={eventName} backLabel="Back" />
+      <AppHeader
+        title={participantName}
+        subtitle={eventName}
+        backLabel="Back"
+      />
 
       {/* Subtle top gradient */}
       <div className="absolute top-0 inset-x-0 h-64 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.06),transparent_70%)]" />
@@ -111,7 +129,11 @@ export function ScoreCardView({
                 <PolarGrid stroke="hsl(var(--border))" strokeDasharray="3 3" />
                 <PolarAngleAxis
                   dataKey="category"
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))", fontWeight: 500 }}
+                  tick={{
+                    fontSize: 11,
+                    fill: "hsl(var(--muted-foreground))",
+                    fontWeight: 500,
+                  }}
                 />
                 <PolarRadiusAxis
                   angle={90}
@@ -133,7 +155,7 @@ export function ScoreCardView({
 
         {/* Category Scores */}
         <BlurFade delay={0.3}>
-          <div className="grid grid-cols-4 gap-2 text-center mb-8">
+          <div className="grid grid-cols-5 gap-2 text-center mb-8">
             {radarData.map((d, i) => (
               <motion.div
                 key={d.category}
@@ -142,19 +164,31 @@ export function ScoreCardView({
                 transition={{ delay: 0.4 + i * 0.08 }}
                 className="bg-muted/50 rounded-xl p-3"
               >
-                <div className={cn(
-                  "text-xl font-bold tabular-nums",
-                  d.score >= 4 ? "text-primary" : d.score >= 3 ? "text-foreground" : "text-orange-500"
-                )}>
+                <div
+                  className={cn(
+                    "text-xl font-bold tabular-nums",
+                    d.score >= 4
+                      ? "text-primary"
+                      : d.score >= 3
+                        ? "text-foreground"
+                        : "text-orange-500",
+                  )}
+                >
                   <CountUp value={d.score} duration={1 + i * 0.2} />
                 </div>
                 <div className="text-[10px] text-muted-foreground leading-tight mt-0.5 font-medium">
                   {d.category}
                 </div>
-                <div className={cn(
-                  "text-[9px] font-medium mt-0.5",
-                  d.score >= 4 ? "text-primary/70" : d.score >= 3 ? "text-muted-foreground" : "text-orange-400"
-                )}>
+                <div
+                  className={cn(
+                    "text-[9px] font-medium mt-0.5",
+                    d.score >= 4
+                      ? "text-primary/70"
+                      : d.score >= 3
+                        ? "text-muted-foreground"
+                        : "text-orange-400",
+                  )}
+                >
                   {getScoreLevel(Math.round(d.score))}
                 </div>
               </motion.div>
@@ -211,28 +245,40 @@ export function ScoreCardView({
                       </div>
                       <span className="text-sm font-medium">{j.judgeName}</span>
                     </div>
-                    <span className="text-sm font-bold tabular-nums">{j.total}/20</span>
+                    <span className="text-sm font-bold tabular-nums">
+                      {j.total}/25
+                    </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1 text-center">
+                  <div className="grid grid-cols-5 gap-1 text-center">
                     {[
-                      { label: "Cre", value: j.creativity },
-                      { label: "Thor", value: j.thoroughness },
-                      { label: "Cla", value: j.clarity },
-                      { label: "Ind", value: j.studentIndependence },
+                      { label: "Cri A", value: j.criteriaA },
+                      { label: "Cri B", value: j.criteriaB },
+                      { label: "Cri C", value: j.criteriaC },
+                      { label: "Cri D", value: j.criteriaD },
+                      { label: "Cri E", value: j.criteriaE },
                     ].map((cat) => (
-                      <div key={cat.label} className={cn(
-                        "py-1 rounded text-xs tabular-nums",
-                        cat.value >= 4 ? "bg-emerald-50 text-emerald-700" :
-                        cat.value === 3 ? "bg-amber-50 text-amber-700" :
-                        "bg-red-50 text-red-600"
-                      )}>
+                      <div
+                        key={cat.label}
+                        className={cn(
+                          "py-1 rounded text-xs tabular-nums",
+                          cat.value >= 4
+                            ? "bg-emerald-50 text-emerald-700"
+                            : cat.value === 3
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-red-50 text-red-600",
+                        )}
+                      >
                         <span className="font-semibold">{cat.value}</span>
-                        <span className="text-[9px] text-muted-foreground ml-0.5">{cat.label}</span>
+                        <span className="text-[9px] text-muted-foreground ml-0.5">
+                          {cat.label}
+                        </span>
                       </div>
                     ))}
                   </div>
                   {j.feedback && (
-                    <p className="text-xs text-muted-foreground italic">&ldquo;{j.feedback}&rdquo;</p>
+                    <p className="text-xs text-muted-foreground italic">
+                      &ldquo;{j.feedback}&rdquo;
+                    </p>
                   )}
                 </motion.div>
               ))}
@@ -250,8 +296,17 @@ export function ScoreCardView({
                 <motion.div
                   initial={{ scale: 0 }}
                   animate={{ scale: 1 }}
-                  transition={{ type: "spring", stiffness: 200, damping: 12, delay: 1.0 }}
-                  className={cn("inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-semibold mb-3", ribbon.bg, ribbon.color)}
+                  transition={{
+                    type: "spring",
+                    stiffness: 200,
+                    damping: 12,
+                    delay: 1.0,
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-semibold mb-3",
+                    ribbon.bg,
+                    ribbon.color,
+                  )}
                 >
                   <span className="text-lg">{ribbon.emoji}</span>
                   <span>{ribbon.label}</span>
@@ -260,7 +315,9 @@ export function ScoreCardView({
                   <span className="text-5xl font-bold tabular-nums text-primary">
                     <CountUp value={stats.avgTotal} duration={1.5} />
                   </span>
-                  <span className="text-lg text-muted-foreground font-medium">/20</span>
+                  <span className="text-lg text-muted-foreground font-medium">
+                    /25
+                  </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">
                   Average across {stats.judgeCount} judge
@@ -280,7 +337,7 @@ export function ScoreCardView({
                 if (typeof navigator !== "undefined" && navigator.share) {
                   navigator.share({
                     title: `${participantName} - ${eventName}`,
-                    text: `${participantName} scored ${stats.avgTotal.toFixed(1)}/20 at ${eventName}!`,
+                    text: `${participantName} scored ${stats.avgTotal.toFixed(1)}/25 at ${eventName}!`,
                     url: window.location.href,
                   });
                 } else {
@@ -290,8 +347,18 @@ export function ScoreCardView({
               }}
               className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground bg-muted hover:bg-muted/70 px-5 py-2.5 rounded-full transition-colors cursor-pointer"
             >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z"
+                />
               </svg>
               Share Score Card
             </motion.button>

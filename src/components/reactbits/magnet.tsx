@@ -9,7 +9,11 @@ interface MagnetProps {
   className?: string;
 }
 
-export function Magnet({ children, strength = 0.3, className = "" }: MagnetProps) {
+export function Magnet({
+  children,
+  strength = 0.3,
+  className = "",
+}: MagnetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ x: 0, y: 0 });
 

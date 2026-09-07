@@ -1,14 +1,20 @@
 import { describe, it, expect } from "vitest";
-import { scoreSchema, eventSchema, participantSchema, getScoreLevel } from "@/lib/schemas";
+import {
+  scoreSchema,
+  eventSchema,
+  participantSchema,
+  getScoreLevel,
+} from "@/lib/schemas";
 
 describe("scoreSchema", () => {
   const validScore = {
     participantId: "p1",
     judgeName: "Dr. Martinez",
-    creativity: 4,
-    thoroughness: 3,
-    clarity: 5,
-    studentIndependence: 4,
+    criteriaA: 4,
+    criteriaB: 3,
+    criteriaC: 5,
+    criteriaD: 4,
+    criteriaE: 3,
     feedback: "Great work!",
   };
 
@@ -18,22 +24,22 @@ describe("scoreSchema", () => {
   });
 
   it("accepts boundary value 1", () => {
-    const result = scoreSchema.safeParse({ ...validScore, creativity: 1 });
+    const result = scoreSchema.safeParse({ ...validScore, criteriaA: 1 });
     expect(result.success).toBe(true);
   });
 
   it("accepts boundary value 5", () => {
-    const result = scoreSchema.safeParse({ ...validScore, creativity: 5 });
+    const result = scoreSchema.safeParse({ ...validScore, criteriaA: 5 });
     expect(result.success).toBe(true);
   });
 
   it("rejects score of 0", () => {
-    const result = scoreSchema.safeParse({ ...validScore, creativity: 0 });
+    const result = scoreSchema.safeParse({ ...validScore, criteriaA: 0 });
     expect(result.success).toBe(false);
   });
 
   it("rejects score of 6", () => {
-    const result = scoreSchema.safeParse({ ...validScore, creativity: 6 });
+    const result = scoreSchema.safeParse({ ...validScore, criteriaA: 6 });
     expect(result.success).toBe(false);
   });
 

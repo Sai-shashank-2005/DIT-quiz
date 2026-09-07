@@ -37,12 +37,22 @@ export function GooeyNav({
 
   const noise = (n = 1) => n / 2 - Math.random() * n;
 
-  const getXY = (distance: number, pointIndex: number, totalPoints: number): [number, number] => {
-    const angle = ((360 + noise(8)) / totalPoints) * pointIndex * (Math.PI / 180);
+  const getXY = (
+    distance: number,
+    pointIndex: number,
+    totalPoints: number,
+  ): [number, number] => {
+    const angle =
+      ((360 + noise(8)) / totalPoints) * pointIndex * (Math.PI / 180);
     return [distance * Math.cos(angle), distance * Math.sin(angle)];
   };
 
-  const createParticle = (i: number, t: number, d: [number, number], r: number) => {
+  const createParticle = (
+    i: number,
+    t: number,
+    d: [number, number],
+    r: number,
+  ) => {
     let rotate = noise(r / 10);
     return {
       start: getXY(d[0], particleCount - i, particleCount),
@@ -143,7 +153,8 @@ export function GooeyNav({
     }
 
     const resizeObserver = new ResizeObserver(() => {
-      const currentActiveLi = navRef.current?.querySelectorAll("li")[activeIndex];
+      const currentActiveLi =
+        navRef.current?.querySelectorAll("li")[activeIndex];
       if (currentActiveLi) {
         updateEffectPosition(currentActiveLi);
       }

@@ -1,11 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  collection,
-  onSnapshot,
-  query,
-} from "firebase/firestore";
+import { collection, onSnapshot, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import type { Score } from "@/lib/aggregate";
 
@@ -33,7 +29,7 @@ export function useScores(eventId: string) {
         console.error("Score subscription error:", err);
         setError("Connection lost. Scores may be stale.");
         setLoading(false);
-      }
+      },
     );
 
     return unsubscribe;
