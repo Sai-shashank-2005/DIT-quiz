@@ -108,7 +108,7 @@ export function DashboardClient({
           placeholder="Search events..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-10"
+          className="h-12 md:h-14 text-base md:text-lg rounded-xl shadow-sm focus-visible:ring-primary/30 bg-background/60 backdrop-blur-md"
         />
       </FadeIn>
 
@@ -128,15 +128,15 @@ export function DashboardClient({
                 exit={{ opacity: 0, x: -200, transition: { duration: 0.25 } }}
                 transition={{ duration: 0.2 }}
               >
-                <Card className="hover:bg-muted/50 transition-colors duration-150 group">
-                  <CardHeader className="py-4">
+                <Card className="hover:bg-muted/30 transition-all duration-300 group border-transparent hover:border-primary/20 hover:shadow-md hover:-translate-y-0.5 rounded-2xl bg-card/60 backdrop-blur-sm">
+                  <CardHeader className="py-5 md:py-6">
                     <div className="flex items-center justify-between">
                       <Link
                         href={`/admin/event/${event.id}`}
                         className="min-w-0 mr-3 flex-1 cursor-pointer"
                       >
                         <div className="flex items-center gap-2">
-                          <CardTitle className="text-base truncate">
+                          <CardTitle className="text-lg md:text-xl truncate font-semibold text-foreground/90">
                             {event.name}
                           </CardTitle>
                           <Badge
@@ -150,7 +150,7 @@ export function DashboardClient({
                             {event.status}
                           </Badge>
                         </div>
-                        <CardDescription className="text-xs mt-0.5">
+                        <CardDescription className="text-sm mt-1 text-muted-foreground/80">
                           {event.date} · {event.participantCount} participants ·{" "}
                           {event.scoreCount} scores
                         </CardDescription>

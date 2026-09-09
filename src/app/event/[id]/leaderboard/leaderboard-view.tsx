@@ -117,10 +117,15 @@ export function LeaderboardView({
   return (
     <div
       className={cn(
-        "min-h-dvh bg-background flex flex-col",
+        "min-h-dvh bg-background flex flex-col relative overflow-hidden",
+        fullscreen && "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/10 via-background to-background",
         fullscreen && "p-6",
       )}
     >
+      {/* Background Glows */}
+      <div className="absolute top-0 inset-x-0 h-96 bg-primary/5 blur-3xl -z-10 pointer-events-none" />
+      <div className="absolute bottom-0 inset-x-0 h-96 bg-secondary/5 blur-3xl -z-10 pointer-events-none" />
+      
       <div className="print:hidden">
         <AppHeader
           title="Leaderboard"
@@ -340,14 +345,14 @@ export function LeaderboardView({
                         return (
                           <motion.div
                             key={entry.participantId}
-                            initial={{ opacity: 0, x: -20 }}
-                            animate={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, y: 30, scale: 0.98 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
                             transition={{
                               duration: 0.4,
                               delay: revealed ? index * 0.1 : 0,
                             }}
                             className={cn(
-                              "rounded-lg border bg-card overflow-hidden",
+                              "rounded-2xl border bg-card/60 backdrop-blur-md overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300",
                               groupMode !== "none" &&
                                 rankInGroup < 3 &&
                                 revealed &&
@@ -355,7 +360,7 @@ export function LeaderboardView({
                             )}
                           >
                             <SpotlightCard
-                              className="flex items-center gap-4 p-4 cursor-pointer"
+                              className="flex items-center gap-6 p-5 sm:p-6 cursor-pointer"
                               onClick={() =>
                                 router.push(
                                   `/card/${eventId}/${entry.participantId}`,
@@ -363,13 +368,13 @@ export function LeaderboardView({
                               }
                             >
                               {/* Rank or location */}
-                              <div className="w-10 text-center shrink-0">
+                              <div className="w-14 sm:w-20 text-center shrink-0">
                                 {sortMode === "score" &&
                                 displayRank >= 0 &&
                                 displayRank < 3 ? (
                                   <div className="flex flex-col items-center">
                                     <motion.span
-                                      className="text-2xl inline-block"
+                                      className="text-3xl sm:text-4xl inline-block drop-shadow-md"
                                       initial={{ scale: 0 }}
                                       animate={{ scale: 1 }}
                                       transition={{
@@ -395,7 +400,7 @@ export function LeaderboardView({
                                     L{entry.participant.location}
                                   </span>
                                 ) : (
-                                  <span className="text-lg font-bold text-muted-foreground tabular-nums">
+                                  <span className="text-xl sm:text-2xl font-bold text-muted-foreground tabular-nums">
                                     {sortMode === "score"
                                       ? displayRank >= 0
                                         ? displayRank + 1
@@ -408,7 +413,7 @@ export function LeaderboardView({
                               {/* Info + Bar */}
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-medium text-sm">
+                                  <span className="font-semibold text-base sm:text-lg text-foreground/90">
                                     {entry.participant.name}
                                   </span>
                                   {entry.participant.type === "team" && (
@@ -440,7 +445,7 @@ export function LeaderboardView({
                                     </div>
                                   )}
                                 <div className="flex items-center gap-2 mt-0.5">
-                                  <span className="text-xs text-muted-foreground">
+                                  <span className="text-sm text-muted-foreground">
                                     {entry.participant.projectTitle}
                                   </span>
                                   {entry.participant.table && (
@@ -454,9 +459,9 @@ export function LeaderboardView({
                                     </span>
                                   )}
                                 </div>
-                                <div className="mt-2 h-2 bg-muted rounded-full overflow-hidden">
+                                <div className="mt-3 h-2.5 bg-muted/60 rounded-full overflow-hidden shadow-inner">
                                   <motion.div
-                                    className="h-full rounded-full bg-primary"
+                                    className="h-full rounded-full bg-gradient-to-r from-primary to-secondary shadow-inner"
                                     initial={{ width: 0 }}
                                     animate={{
                                       width: revealed ? `${barWidth}%` : "0%",
@@ -477,7 +482,7 @@ export function LeaderboardView({
                                   !revealed && "opacity-0",
                                 )}
                               >
-                                <div className="text-xl font-bold tabular-nums">
+                                <div className="text-2xl sm:text-3xl font-bold tabular-nums text-primary">
                                   {revealed ? (
                                     <CountUp
                                       value={entry.avgTotal}
