@@ -26,10 +26,10 @@ export function ParticipantCard({
   return (
     <SpotlightCard
       className={cn(
-        "rounded-xl border transition-all duration-200",
+        "rounded-2xl border transition-all duration-300 backdrop-blur-sm",
         scored
           ? "border-primary/20 bg-primary/[0.02]"
-          : "hover:border-primary/30 hover:shadow-sm",
+          : "hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5",
       )}
     >
       <motion.button

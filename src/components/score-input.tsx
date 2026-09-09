@@ -11,10 +11,10 @@ interface ScoreInputProps {
 
 function getScoreColor(n: number, selected: boolean) {
   if (selected) {
-    if (n <= 2) return "bg-red-500/90 text-white shadow-sm shadow-red-500/20";
+    if (n <= 2) return "bg-red-500/90 text-white shadow-md shadow-red-500/30 ring-1 ring-red-500/20";
     if (n === 3)
-      return "bg-amber-400/90 text-amber-950 shadow-sm shadow-amber-400/20";
-    return "bg-emerald-500/90 text-white shadow-sm shadow-emerald-500/20";
+      return "bg-amber-400/90 text-amber-950 shadow-md shadow-amber-400/30 ring-1 ring-amber-400/20";
+    return "bg-emerald-500/90 text-white shadow-md shadow-emerald-500/30 ring-1 ring-emerald-500/20";
   }
   // Subtle tint for filled values below selected
   if (n <= 2) return "bg-red-50 text-red-400/80";
@@ -93,7 +93,7 @@ export function ScoreInput({ label, value, onChange }: ScoreInputProps) {
       {/* Mini bar */}
       <div className="h-0.5 bg-muted rounded-full overflow-hidden">
         <motion.div
-          className={cn("h-full rounded-full", getBarColor(value))}
+          className={cn("h-full rounded-full shadow-inner", getBarColor(value))} layoutId={`mini-bar-${label}`}
           initial={false}
           animate={{ width: `${value * 20}%` }}
           transition={{ type: "spring", stiffness: 200, damping: 20 }}
