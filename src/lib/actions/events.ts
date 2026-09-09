@@ -186,3 +186,50 @@ export async function updateLeaderboardMode(
 
   return { success: true };
 }
+
+export async function addParticipantsBulk(eventId: string, participantsData: any[]) {
+  const uid = await getSessionUid();
+  if (!uid) return { error: "Not authenticated" };
+
+  const batch = adminDb.batch();
+  const eventRef = adminDb.collection("events").doc(eventId).collection("participants");
+  
+  const results = [];
+  let added = 0;
+
+
+  for (const data of participantsData) {
+    const parsed = participantSchema.safeParse(data);
+    if (!parsed.success) {
+      console.error("Zod Validation Failed for:", data.name, parsed.error.issues);
+      continue;
+    }
+
+
+    const docRef = eventRef.doc();
+    batch.set(docRef, {
+      name: parsed.data.name,
+      projectTitle: parsed.data.projectTitle,
+      type: parsed.data.type,
+      members: parsed.data.members || [],
+      projectCategory: parsed.data.projectCategory || "",
+      createdAt: new Date().toISOString(),
+    });
+    
+    results.push({
+      id: docRef.id,
+      name: parsed.data.name,
+      projectTitle: parsed.data.projectTitle,
+      type: parsed.data.type,
+      members: parsed.data.members || [],
+      projectCategory: parsed.data.projectCategory || "",
+    });
+    added++;
+  }
+
+  if (added > 0) {
+    await batch.commit();
+  }
+
+  return { success: true, added, results };
+}

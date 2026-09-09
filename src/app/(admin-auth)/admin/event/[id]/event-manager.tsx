@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { addParticipant, deleteParticipant } from "@/lib/actions/events";
+import { addParticipant, deleteParticipant, addParticipantsBulk } from "@/lib/actions/events";
 import { EditParticipantDialog } from "@/components/edit-participant-dialog";
 import { FadeIn } from "@/components/fade-in";
 import { BlurFade } from "@/components/reactbits/blur-fade";
@@ -126,38 +126,29 @@ export function EventManager({
         return;
       }
 
-      let added = 0;
-      let failed = 0;
+      
       let skipped = 0;
+      const bulkData = [];
 
       for (const rawRow of json) {
         const row: Record<string, any> = {};
         for (const [k, v] of Object.entries(rawRow)) {
-           // Safely normalize keys by removing spaces, parenthesis, and ampersands
-           let normalizedKey = k.toLowerCase().replace(/ /g, "").replace(/\(/g, "").replace(/\)/g, "").replace(/&/g, "").trim();
+           // Safely normalize keys by removing spaces, parenthesis, ampersands, dashes and numbers
+           let normalizedKey = k.toLowerCase().replace(/ /g, "").replace(/\(/g, "").replace(/\)/g, "").replace(/&/g, "").replace(/-/g, "").replace(/[0-9]/g, "").replace(/\./g, "").trim();
            row[normalizedKey] = v;
         }
 
         const teamName = row["teamname"] || row["name"] || row["participantname"] || "";
-        const projectTitle = row["projecttitle"] || row["projectname"] || "";
-        const projectCategory = row["selecttheme"] || row["category"] || "";
-        
-        const possibleMemberCols = [
-          "teamleadername",
-          "teammember1namerollnoexnameam2500",
-          "teammember2namerollno",
-          "teammember3namerollno",
-          "teammember4namerollno",
-          "teammember1",
-          "teammember2",
-          "teammember3",
-          "teammember4"
-        ];
+        const projectTitle = row["projecttitle"] || row["projectname"] || row["proposedprojectinnovationtitle"] || "";
+        const projectCategory = row["category"] || row["selectyouraiinnovationtrack"] || row["selecttheme"] || "";
         
         let members: string[] = [];
-        for (const col of possibleMemberCols) {
-           if (row[col] && String(row[col]).trim()) {
-              members.push(String(row[col]).trim());
+        for (const [rawK, v] of Object.entries(rawRow)) {
+           const normK = rawK.toLowerCase().replace(/ /g, "").replace(/\(/g, "").replace(/\)/g, "").replace(/&/g, "").replace(/-/g, "").replace(/\./g, "").trim();
+           if (normK.includes("member") || normK.includes("leader")) {
+              if (v && String(v).trim()) {
+                 members.push(String(v).trim());
+              }
            }
         }
         
@@ -168,6 +159,8 @@ export function EventManager({
            }
         }
 
+        members = Array.from(new Set(members));
+
         if (!teamName && members.length === 0) {
           skipped++;
           continue;
@@ -176,37 +169,29 @@ export function EventManager({
         const displayName = teamName || members[0] || "Unknown";
         const isTeamEntry = members.length > 1 || (teamName && teamName.toLowerCase() !== (members[0] || "").toLowerCase());
 
-        const formData = new FormData();
-        formData.set("name", displayName);
-        formData.set("projectTitle", projectTitle);
-        formData.set("projectCategory", projectCategory);
-        if (isTeamEntry) {
-          formData.set("type", "team");
-          formData.set("members", members.join(","));
-        } else {
-          formData.set("type", "individual");
-        }
-
-        const result = await addParticipant(eventId, formData);
-        if (result.error) {
-          failed++;
-        } else {
-          setParticipants((prev) => [
-            ...prev,
-            {
-              id: result.id!,
-              name: displayName,
-              projectTitle,
-              type: isTeamEntry ? "team" : "individual",
-              members,
-              projectCategory,
-            },
-          ]);
-          added++;
-        }
+        bulkData.push({
+          name: displayName,
+          projectTitle: projectTitle,
+          projectCategory: projectCategory,
+          type: isTeamEntry ? "team" : "individual",
+          members: members
+        });
       }
 
-      const msg = [`${added} imported`];
+      const result = await addParticipantsBulk(eventId, bulkData);
+      
+      let added = 0;
+      let failed = 0;
+
+      if (result.error) {
+        toast.error(result.error);
+      } else {
+        added = result.added || 0;
+        failed = bulkData.length - added;
+        setParticipants((prev) => [...prev, ...(result.results || [])]);
+      }
+      
+const msg = [`${added} imported`];
       if (failed > 0) msg.push(`${failed} failed`);
       if (skipped > 0) msg.push(`${skipped} skipped`);
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const scoreSchema = z.object({
   participantId: z.string().min(1, "Participant is required"),
-  judgeName: z.string().min(1, "Judge name is required").max(100),
+  judgeName: z.string().min(1, "Judge name is required").max(500),
   criteriaA: z.number().int().min(1).max(5),
   criteriaB: z.number().int().min(1).max(5),
   criteriaC: z.number().int().min(1).max(5),
@@ -109,10 +109,10 @@ export const eventSchema = z.object({
 
 export const participantSchema = z.object({
   name: z.string().min(1, "Name is required").max(200),
-  projectTitle: z.string().max(300).optional().default(""),
+  projectTitle: z.string().max(1000).optional().default(""),
   type: z.enum(["individual", "team"]).default("individual"),
-  members: z.array(z.string().max(100)).max(4).optional().default([]),
-  projectCategory: z.string().max(100).optional().default(""),
+  members: z.array(z.string().max(500)).max(10).optional().default([]),
+  projectCategory: z.string().max(500).optional().default(""),
 });
 
 export type ScoreInput = z.infer<typeof scoreSchema>;
