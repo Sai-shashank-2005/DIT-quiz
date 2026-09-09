@@ -73,7 +73,7 @@ export default async function EventPage({ params }: Props) {
         backHref="/admin/dashboard"
       />
 
-      <div className="flex-1 p-5 max-w-3xl mx-auto w-full">
+      <div className="flex-1 p-5 max-w-full xl:max-w-7xl mx-auto w-full">
         {/* Stats */}
         <div className="mb-5">
           <p className="text-sm text-muted-foreground">

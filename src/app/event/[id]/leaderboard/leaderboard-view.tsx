@@ -149,7 +149,7 @@ export function LeaderboardView({
       </div>
 
       <div className="flex-1 p-5 md:p-10">
-        <div className="max-w-3xl mx-auto">
+        <div className="max-w-full xl:max-w-7xl mx-auto">
           {/* Header */}
           <div className="text-center mb-6">
             <h1 className="text-3xl font-bold mt-1 tracking-tight">

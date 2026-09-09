@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DIT Leaderboard — STEM Competition Scoring",
+  title: "DIT Leaderboard — DIT Competition Scoring",
   description:
-    "QR code-based scoring for STEM competitions. Judges scan, score, done. No accounts needed.",
+    "QR code-based scoring for DIT competitions. Judges scan, score, done. No accounts needed.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -24,9 +24,9 @@ export const metadata: Metadata = {
     title: "DIT Leaderboard",
   },
   openGraph: {
-    title: "DIT Leaderboard — STEM Competition Scoring",
+    title: "DIT Leaderboard — DIT Competition Scoring",
     description:
-      "QR code-based scoring for STEM competitions. Judges scan, score, done.",
+      "QR code-based scoring for DIT competitions. Judges scan, score, done.",
     type: "website",
   },
 };

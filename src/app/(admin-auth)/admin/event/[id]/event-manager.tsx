@@ -404,7 +404,7 @@ const msg = [`${added} imported`];
                 <span className="font-medium text-foreground/70">Supports two formats:</span>
               </p>
               <p className="text-[10px] text-muted-foreground">
-                <span className="font-medium">STEM Fair</span> (tab-separated): Email, Power, Location, Table, Names, TeamCount, Grade, Teacher, Project, Category
+                <span className="font-medium">DIT Fair</span> (tab-separated): Email, Power, Location, Table, Names, TeamCount, Grade, Teacher, Project, Category
               </p>
               <p className="text-[10px] text-muted-foreground">
                 <span className="font-medium">Simple</span> (comma-separated): <code className="bg-muted px-1 py-0.5 rounded">Name, Project, Grade</code>

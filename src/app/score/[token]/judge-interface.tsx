@@ -116,7 +116,7 @@ export function JudgeInterface({
           <div className="w-full max-w-sm space-y-8">
             <div className="space-y-3 text-center">
               <h1 className="text-2xl font-bold tracking-tight">
-                <ShinyText text="STEM" speed={4} />
+                <ShinyText text="DIT" speed={4} />
                 <span className="text-muted-foreground">Score</span>
               </h1>
               <BlurFade delay={0.2}>
