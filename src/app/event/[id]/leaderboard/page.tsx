@@ -40,6 +40,7 @@ export default async function LeaderboardPage({ params }: Props) {
       eventName={data.name as string}
       leaderboardMode={data.leaderboardMode as string}
       participants={participants}
+      stages={data.stages || []}
     />
   );
 }

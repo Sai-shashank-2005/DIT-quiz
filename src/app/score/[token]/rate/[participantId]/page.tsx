@@ -46,6 +46,7 @@ export default async function RatePage({ params }: Props) {
       members={(participant.members as string[]) || []}
       location={participant.location as number | undefined}
       table={participant.table as number | undefined}
+      stages={eventData.stages || []}
     />
   );
 }

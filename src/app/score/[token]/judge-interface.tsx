@@ -49,6 +49,7 @@ export function JudgeInterface({
   const [rubricAcknowledged, setRubricAcknowledged] = useState(false);
   const [showExitDialog, setShowExitDialog] = useState(false);
   const [search, setSearch] = useState("");
+  const [bypassComplete, setBypassComplete] = useState(false);
 
   const { scores, error: scoreError } = useScores(event.id);
 
@@ -465,11 +466,11 @@ export function JudgeInterface({
   }
 
   // ── Completion State ──
-  if (allScored) {
+  if (allScored && !bypassComplete) {
     return (
       <div className="min-h-dvh bg-background flex flex-col">
         <AppHeader title="Complete" backLabel="Done" onBack={handleBack} />
-        <div className="flex-1 flex items-center justify-center px-6 pb-6">
+        <div className="flex-1 flex flex-col items-center justify-center px-6 pb-6 gap-8">
           <div className="text-center space-y-5">
             {/* Animated confetti burst */}
             <div className="relative">
@@ -496,22 +497,6 @@ export function JudgeInterface({
                   />
                 </svg>
               </motion.div>
-              {/* Sparkle particles */}
-              {[...Array(6)].map((_, i) => (
-                <motion.div
-                  key={i}
-                  className="absolute w-1.5 h-1.5 rounded-full bg-primary/60"
-                  style={{ left: "50%", top: "50%" }}
-                  initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
-                  animate={{
-                    x: Math.cos((i * 60 * Math.PI) / 180) * 50,
-                    y: Math.sin((i * 60 * Math.PI) / 180) * 50,
-                    opacity: 0,
-                    scale: 0,
-                  }}
-                  transition={{ duration: 0.8, delay: 0.5, ease: "easeOut" }}
-                />
-              ))}
             </div>
 
             <BlurFade delay={0.4}>
@@ -530,6 +515,15 @@ export function JudgeInterface({
               </p>
             </BlurFade>
           </div>
+          
+          <BlurFade delay={1.2}>
+            <Button 
+              onClick={() => setBypassComplete(true)} 
+              className="w-full sm:w-auto min-w-[200px]"
+            >
+              Modify Scores or Score Next Stage
+            </Button>
+          </BlurFade>
         </div>
       </div>
     );

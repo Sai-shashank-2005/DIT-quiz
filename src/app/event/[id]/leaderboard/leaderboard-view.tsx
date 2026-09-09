@@ -12,7 +12,6 @@ import { SpotlightCard } from "@/components/reactbits/spotlight-card";
 import { SplitText } from "@/components/reactbits/split-text";
 import { AppHeader } from "@/components/app-header";
 import {
-  getScoreLevel,
   RIBBONS,
   assignRibbon,
   type RibbonType,
@@ -22,6 +21,7 @@ interface Props {
   eventId: string;
   eventName: string;
   leaderboardMode: string;
+  stages: any[];
   participants: Record<
     string,
     {
@@ -45,6 +45,7 @@ export function LeaderboardView({
   eventId,
   eventName,
   leaderboardMode: initialMode,
+  stages,
   participants,
 }: Props) {
   const router = useRouter();
@@ -75,7 +76,7 @@ export function LeaderboardView({
   // Sort
   const sorted = useMemo(() => {
     const copy = [...entries];
-    if (sortMode === "score") copy.sort((a, b) => b.avgTotal - a.avgTotal);
+    if (sortMode === "score") copy.sort((a, b) => b.grandTotal - a.grandTotal);
     else if (sortMode === "location")
       copy.sort(
         (a, b) =>
@@ -101,8 +102,14 @@ export function LeaderboardView({
     );
   }, [sorted, groupMode]);
 
-  const maxScore =
-    sorted.length > 0 ? Math.max(...sorted.map((e) => e.avgTotal)) : 20;
+  const maxGrandTotal = useMemo(() => {
+    return (stages || []).reduce((acc: number, stage: any) => {
+      if (!stage.enabled) return acc;
+      return acc + stage.criteria.reduce((cAcc: number, c: any) => cAcc + (c.maxPoints || 0), 0);
+    }, 0) || 100;
+  }, [stages]);
+
+  const maxScore = maxGrandTotal;
 
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
@@ -183,45 +190,7 @@ export function LeaderboardView({
             </div>
           )}
 
-          {/* Ribbon assignment */}
-          {sorted.length > 0 && revealed && (
-            <div className="mb-6 p-4 bg-muted/30 rounded-xl">
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold mb-2.5">
-                Ribbon Assignment
-              </p>
-              <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {(Object.keys(RIBBONS) as RibbonType[]).map((type) => {
-                  const r = RIBBONS[type];
-                  const count = sorted.filter((e) => e.ribbon === type).length;
-                  return (
-                    <div key={type} className="flex items-center gap-2 text-xs">
-                      <span>{r.emoji}</span>
-                      <span className={cn("font-medium", r.color)}>
-                        {r.label}
-                      </span>
-                      <span className="text-muted-foreground">{r.range}</span>
-                      {count > 0 && (
-                        <span
-                          className={cn(
-                            "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
-                            r.bg,
-                            r.color,
-                          )}
-                        >
-                          {count}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="text-[10px] text-muted-foreground mt-2">
-                Scored 1–5 per category (Creativity, Thoroughness, Clarity,
-                Student Independence). Advanced = 4 or 5, Competent = 3,
-                Developing = 1 or 2.
-              </p>
-            </div>
-          )}
+          {/* Ribbons block removed for dynamic stages */}
 
           {/* Sort + Group controls */}
           <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
@@ -300,7 +269,7 @@ export function LeaderboardView({
             Object.entries(grouped).map(([groupName, groupEntries]) => {
               // Sort within group by score for proper 1st/2nd/3rd per grade
               const groupSorted = [...groupEntries].sort(
-                (a, b) => b.avgTotal - a.avgTotal,
+                (a, b) => b.grandTotal - a.grandTotal,
               );
 
               return (
@@ -325,7 +294,7 @@ export function LeaderboardView({
                         ? groupSorted
                         : groupEntries
                       ).map((entry, index) => {
-                        const barWidth = (entry.avgTotal / maxScore) * 100;
+                        const barWidth = (entry.grandTotal / maxScore) * 100;
                         // When grouped by grade, rank is within the grade group
                         const rankInGroup =
                           groupMode !== "none"
@@ -485,7 +454,7 @@ export function LeaderboardView({
                                 <div className="text-2xl sm:text-3xl font-bold tabular-nums text-primary">
                                   {revealed ? (
                                     <CountUp
-                                      value={entry.avgTotal}
+                                      value={entry.grandTotal}
                                       duration={0.8 + index * 0.15}
                                     />
                                   ) : (
@@ -493,20 +462,8 @@ export function LeaderboardView({
                                   )}
                                 </div>
                                 <div className="text-[9px] text-muted-foreground">
-                                  /20
+                                  /{maxGrandTotal}
                                 </div>
-                                {revealed &&
-                                  entry.noShowCount < entry.judgeCount && (
-                                    <div
-                                      className={cn(
-                                        "text-[9px] font-medium inline-flex items-center gap-0.5 mt-0.5",
-                                        RIBBONS[entry.ribbon].color,
-                                      )}
-                                    >
-                                      <span>{RIBBONS[entry.ribbon].emoji}</span>
-                                      <span>{RIBBONS[entry.ribbon].label}</span>
-                                    </div>
-                                  )}
                                 {entry.noShowCount > 0 &&
                                   entry.noShowCount === entry.judgeCount && (
                                     <div className="text-[9px] font-medium text-red-400">

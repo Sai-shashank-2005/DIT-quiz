@@ -39,13 +39,10 @@ export default async function OGImage({
   const project = participant?.projectTitle || "";
   const eventName = event?.name || "DIT Competition";
 
-  const categories = [
-    { label: "Criteria A", value: stats?.avgCriteriaA ?? 0 },
-    { label: "Criteria B", value: stats?.avgCriteriaB ?? 0 },
-    { label: "Criteria C", value: stats?.avgCriteriaC ?? 0 },
-    { label: "Criteria D", value: stats?.avgCriteriaD ?? 0 },
-    { label: "Criteria E", value: stats?.avgCriteriaE ?? 0 },
-  ];
+  const stages = event?.stages || [];
+  const maxGrandTotal = stages.filter((s: any) => s.enabled).reduce((acc: number, stage: any) => {
+    return acc + stage.criteria.reduce((cAcc: number, c: any) => cAcc + (c.maxPoints || 0), 0);
+  }, 0) || 100;
 
   return new ImageResponse(
     <div
@@ -71,35 +68,11 @@ export default async function OGImage({
         {project}
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          gap: "40px",
-          marginBottom: 48,
-        }}
-      >
-        {categories.map((cat) => (
-          <div
-            key={cat.label}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-            }}
-          >
-            <div style={{ fontSize: 40, fontWeight: 700 }}>
-              {cat.value.toFixed(1)}
-            </div>
-            <div style={{ fontSize: 16, color: "#888" }}>{cat.label}</div>
-          </div>
-        ))}
-      </div>
-
       <div style={{ display: "flex", alignItems: "baseline", gap: "4px" }}>
         <span style={{ fontSize: 64, fontWeight: 700 }}>
-          {stats?.avgTotal.toFixed(1) ?? "0.0"}
+          {stats?.grandTotal.toFixed(1) ?? "0.0"}
         </span>
-        <span style={{ fontSize: 28, color: "#888" }}>/20</span>
+        <span style={{ fontSize: 28, color: "#888" }}>/{maxGrandTotal}</span>
       </div>
 
       <div style={{ fontSize: 14, color: "#aaa", marginTop: 40 }}>

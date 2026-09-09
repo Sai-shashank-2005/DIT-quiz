@@ -31,8 +31,11 @@ async function seed() {
     console.log("✓ Admin user already exists");
   }
 
-  // Create event
+  // Create event with dynamic stages
   const eventRef = db.collection("events").doc("event-1");
+  const stage1Id = "stage-1";
+  const stage2Id = "stage-2";
+
   await eventRef.set({
     name: "Spring Science Fair 2026",
     date: "2026-04-15",
@@ -41,6 +44,26 @@ async function seed() {
     adminUid: adminUser.uid,
     leaderboardMode: "live",
     createdAt: new Date().toISOString(),
+    stages: [
+      {
+        id: stage1Id,
+        name: "Stage 1",
+        enabled: true,
+        criteria: [
+          { id: "c1", name: "Innovation", maxPoints: 20 },
+          { id: "c2", name: "Execution", maxPoints: 25 },
+        ]
+      },
+      {
+        id: stage2Id,
+        name: "Stage 2",
+        enabled: true,
+        criteria: [
+          { id: "c3", name: "Presentation", maxPoints: 30 },
+          { id: "c4", name: "Impact", maxPoints: 25 },
+        ]
+      }
+    ]
   });
   console.log("✓ Created event: Spring Science Fair 2026 (token: fair2026)");
 
@@ -62,30 +85,6 @@ async function seed() {
       type: "team",
       members: ["Lily Chen", "Maya Patel"],
     },
-    {
-      id: "p3",
-      name: "Code Wizards",
-      projectTitle: "AI Plant Doctor",
-      grade: "7th",
-      type: "team",
-      members: ["Alex Kim", "Jordan Lee", "Sam Rivera"],
-    },
-    {
-      id: "p4",
-      name: "Sarah Johnson",
-      projectTitle: "Water Filtration System",
-      grade: "6th",
-      type: "individual",
-      members: [],
-    },
-    {
-      id: "p5",
-      name: "Marcus Wright",
-      projectTitle: "Mars Rover Model",
-      grade: "8th",
-      type: "individual",
-      members: [],
-    },
   ];
 
   for (const p of participants) {
@@ -101,81 +100,45 @@ async function seed() {
   console.log(`✓ Created ${participants.length} participants`);
 
   // Create scores from 3 judges
-  // Categories: [criteriaA, criteriaB, criteriaC, criteriaD, criteriaE] (1-5 scale)
   const judges = ["Dr. Martinez", "Prof. Chen", "Ms. Johnson"];
-  const scoreData: Record<string, number[][]> = {
-    p1: [
-      [4, 3, 5, 4, 3],
-      [3, 4, 4, 3, 3],
-      [5, 3, 4, 4, 3],
-    ],
-    p2: [
-      [5, 4, 4, 4, 3],
-      [4, 5, 5, 4, 3],
-      [4, 4, 5, 4, 3],
-    ],
-    p3: [
-      [5, 5, 4, 5, 3],
-      [5, 5, 4, 4, 3],
-      [5, 4, 5, 5, 3],
-    ],
-    p4: [
-      [4, 4, 3, 5, 3],
-      [3, 4, 4, 4, 3],
-      [4, 5, 4, 5, 3],
-    ],
-    p5: [
-      [3, 4, 4, 3, 3],
-      [4, 3, 4, 4, 3],
-      [4, 4, 3, 4, 3],
-    ],
-  };
-
-  const feedbacks: Record<string, string[]> = {
-    p1: [
-      "Great visual presentation of volcanic activity.",
-      "Good data collection methodology.",
-      "Consider adding more quantitative analysis.",
-    ],
-    p2: [
-      "Impressive solar tracking algorithms.",
-      "Excellent use of real-world data.",
-      "Could test with different weather conditions.",
-    ],
-    p3: [
-      "Outstanding machine learning application!",
-      "Very practical and useful tool.",
-      "Best project in the fair.",
-    ],
-    p4: [
-      "Good engineering approach to filtration.",
-      "Well-documented testing process.",
-      "Consider scalability for larger systems.",
-    ],
-    p5: [
-      "Creative design, well executed.",
-      "Good understanding of Mars terrain.",
-      "Add more autonomous features.",
-    ],
-  };
-
+  
   let scoreCount = 0;
-  for (const [participantId, scores] of Object.entries(scoreData)) {
+  for (const participantId of participants.map(p => p.id)) {
     for (let j = 0; j < judges.length; j++) {
-      const [criteriaA, criteriaB, criteriaC, criteriaD, criteriaE] = scores[j];
-      const total = criteriaA + criteriaB + criteriaC + criteriaD + criteriaE;
-      const scoreId = `${judges[j].toLowerCase().replace(/\s+/g, "-")}_${participantId}`;
+      // Stage 1 Score
+      const s1CriteriaScores = {
+        "c1": Math.floor(Math.random() * 5) + 15,
+        "c2": Math.floor(Math.random() * 5) + 20,
+      };
+      const s1Total = s1CriteriaScores["c1"] + s1CriteriaScores["c2"];
+      const s1ScoreId = `${stage1Id}_${judges[j].toLowerCase().replace(/\s+/g, "-")}_${participantId}`;
 
-      await eventRef.collection("scores").doc(scoreId).set({
+      await eventRef.collection("scores").doc(s1ScoreId).set({
         participantId,
         judgeName: judges[j],
-        criteriaA,
-        criteriaB,
-        criteriaC,
-        criteriaD,
-        criteriaE,
-        feedback: feedbacks[participantId][j],
-        total,
+        stageId: stage1Id,
+        criteriaScores: s1CriteriaScores,
+        feedback: "Great job in Stage 1!",
+        total: s1Total,
+        submittedAt: new Date().toISOString(),
+      });
+      scoreCount++;
+
+      // Stage 2 Score
+      const s2CriteriaScores = {
+        "c3": Math.floor(Math.random() * 5) + 25,
+        "c4": Math.floor(Math.random() * 5) + 20,
+      };
+      const s2Total = s2CriteriaScores["c3"] + s2CriteriaScores["c4"];
+      const s2ScoreId = `${stage2Id}_${judges[j].toLowerCase().replace(/\s+/g, "-")}_${participantId}`;
+
+      await eventRef.collection("scores").doc(s2ScoreId).set({
+        participantId,
+        judgeName: judges[j],
+        stageId: stage2Id,
+        criteriaScores: s2CriteriaScores,
+        feedback: "Awesome presentation in Stage 2!",
+        total: s2Total,
         submittedAt: new Date().toISOString(),
       });
       scoreCount++;

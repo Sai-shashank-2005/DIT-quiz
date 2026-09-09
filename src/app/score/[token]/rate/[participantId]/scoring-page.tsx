@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { AppHeader } from "@/components/app-header";
-import { ScoreInput } from "@/components/score-input";
 import { BlurFade } from "@/components/reactbits/blur-fade";
 import { Magnet } from "@/components/reactbits/magnet";
 import { submitScore, markNoShow } from "@/lib/actions/scores";
@@ -24,6 +23,7 @@ interface ScoringPageProps {
   members?: string[];
   location?: number;
   table?: number;
+  stages: any[];
 }
 
 export function ScoringPage({
@@ -38,19 +38,23 @@ export function ScoringPage({
   members,
   location,
   table,
+  stages,
 }: ScoringPageProps) {
   const router = useRouter();
-  const [criteriaA, setCriteriaA] = useState(3);
-  const [criteriaB, setCriteriaB] = useState(3);
-  const [criteriaC, setCriteriaC] = useState(3);
-  const [criteriaD, setCriteriaD] = useState(3);
-  const [criteriaE, setCriteriaE] = useState(3);
+  const enabledStages = stages.filter(s => s.enabled);
+  
+  const [selectedStageId, setSelectedStageId] = useState(enabledStages.length > 0 ? enabledStages[0].id : "");
+  const [criteriaScores, setCriteriaScores] = useState<Record<string, number>>({});
+  
   const [feedback, setFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const total = criteriaA + criteriaB + criteriaC + criteriaD + criteriaE;
+  const activeStage = enabledStages.find(s => s.id === selectedStageId);
+  const maxStageTotal = activeStage ? activeStage.criteria.reduce((acc: number, c: any) => acc + c.maxPoints, 0) : 0;
+  
+  const total = Object.values(criteriaScores).reduce((acc, score) => acc + (score || 0), 0);
 
   // Get judge name from localStorage
   const judgeName =
@@ -59,12 +63,26 @@ export function ScoringPage({
       : "Judge";
 
   function getScoreColor() {
-    if (total >= 20) return "text-primary";
-    if (total >= 15) return "text-foreground";
+    if (maxStageTotal === 0) return "text-muted-foreground";
+    const percent = total / maxStageTotal;
+    if (percent >= 0.8) return "text-primary";
+    if (percent >= 0.5) return "text-foreground";
     return "text-muted-foreground";
   }
 
+  function handleScoreChange(criteriaId: string, value: string, maxPoints: number) {
+    let num = parseInt(value, 10);
+    if (isNaN(num)) num = 0;
+    if (num < 0) num = 0;
+    if (num > maxPoints) num = maxPoints;
+    setCriteriaScores(prev => ({ ...prev, [criteriaId]: num }));
+  }
+
   async function handleSubmit() {
+    if (!selectedStageId) {
+      setError("Please select a stage to score.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
 
@@ -72,11 +90,8 @@ export function ScoringPage({
       eventId,
       participantId,
       judgeName,
-      criteriaA,
-      criteriaB,
-      criteriaC,
-      criteriaD,
-      criteriaE,
+      stageId: selectedStageId,
+      criteriaScores,
       feedback: feedback || undefined,
     });
 
@@ -94,9 +109,13 @@ export function ScoringPage({
   }
 
   async function handleNoShow() {
+    if (!selectedStageId) {
+      setError("Please select a stage.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
-    const result = await markNoShow({ eventId, participantId, judgeName });
+    const result = await markNoShow({ eventId, participantId, judgeName, stageId: selectedStageId });
     setSubmitting(false);
     if (result.error) {
       setError(result.error);
@@ -106,6 +125,16 @@ export function ScoringPage({
     setTimeout(() => {
       router.push(`/score/${token}`);
     }, 1200);
+  }
+
+  if (enabledStages.length === 0) {
+    return (
+      <div className="min-h-dvh bg-background flex flex-col items-center justify-center p-6 text-center">
+        <h2 className="text-xl font-semibold mb-2">No Stages Enabled</h2>
+        <p className="text-muted-foreground mb-6">The event administrator has not enabled any scoring stages yet.</p>
+        <Button onClick={() => router.push(`/score/${token}`)}>Go Back</Button>
+      </div>
+    );
   }
 
   return (
@@ -128,33 +157,15 @@ export function ScoringPage({
             <motion.div
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
-              transition={{
-                type: "spring",
-                stiffness: 300,
-                damping: 15,
-                delay: 0.1,
-              }}
+              transition={{ type: "spring", stiffness: 300, damping: 15, delay: 0.1 }}
               className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center"
             >
-              <svg
-                className="w-8 h-8 text-primary"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth={2.5}
-                stroke="currentColor"
-              >
-                <motion.path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4.5 12.75l6 6 9-13.5"
-                  initial={{ pathLength: 0 }}
-                  animate={{ pathLength: 1 }}
-                  transition={{ duration: 0.4, delay: 0.3 }}
-                />
+              <svg className="w-8 h-8 text-primary" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+                <motion.path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.4, delay: 0.3 }} />
               </svg>
             </motion.div>
             <p className="text-lg font-medium">Score submitted!</p>
-            <p className="text-sm text-muted-foreground">{total}/25</p>
+            <p className="text-sm text-muted-foreground">{total}/{maxStageTotal}</p>
           </motion.div>
         ) : (
           <motion.div
@@ -165,72 +176,63 @@ export function ScoringPage({
             className="flex-1 overflow-y-auto"
           >
             <div className="p-5 max-w-lg mx-auto w-full space-y-6">
-              {/* Participant info */}
+              {/* Stage Selection */}
               <BlurFade delay={0.05}>
-                <div className="bg-muted/30 rounded-xl p-4">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-lg font-semibold">{participantName}</h2>
-                    {type === "team" && (
-                      <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">
-                        Team
-                      </span>
-                    )}
-                    {grade && (
-                      <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded">
-                        Grade {grade}
-                      </span>
-                    )}
-                  </div>
-                  {projectTitle && (
-                    <p className="text-sm text-muted-foreground mt-0.5">
-                      {projectTitle}
-                    </p>
-                  )}
-                  {/* Team members */}
-                  {type === "team" && members && members.length > 0 && (
-                    <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-                      {members.map((m, i) => (
-                        <span
-                          key={i}
-                          className="text-[10px] bg-primary/5 text-primary/70 px-2 py-0.5 rounded-full"
-                        >
-                          {m}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {/* Location + Table */}
-                  {(location || table) && (
-                    <div className="flex items-center gap-2 mt-2">
-                      {location && (
-                        <span className="text-[10px] text-muted-foreground/70 bg-muted/50 px-1.5 py-0.5 rounded">
-                          Loc {location}
-                        </span>
-                      )}
-                      {table && (
-                        <span className="text-[10px] text-muted-foreground/70 bg-muted/50 px-1.5 py-0.5 rounded">
-                          Table {table}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                <div className="space-y-2">
+                  <Label>Scoring Stage</Label>
+                  <select 
+                    className="w-full p-3 rounded-xl border bg-background text-foreground"
+                    value={selectedStageId}
+                    onChange={(e) => {
+                      setSelectedStageId(e.target.value);
+                      setCriteriaScores({});
+                    }}
+                  >
+                    {enabledStages.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
                 </div>
               </BlurFade>
 
-              {/* Scoring categories */}
-              {[
-                { label: "Criteria A", value: criteriaA, set: setCriteriaA },
-                { label: "Criteria B", value: criteriaB, set: setCriteriaB },
-                { label: "Criteria C", value: criteriaC, set: setCriteriaC },
-                { label: "Criteria D", value: criteriaD, set: setCriteriaD },
-                { label: "Criteria E", value: criteriaE, set: setCriteriaE },
-              ].map((cat, i) => (
-                <BlurFade key={cat.label} delay={0.1 + i * 0.06}>
-                  <ScoreInput
-                    label={cat.label}
-                    value={cat.value}
-                    onChange={cat.set}
-                  />
+              {/* Participant info */}
+              <BlurFade delay={0.1}>
+                <div className="bg-muted/30 rounded-xl p-4">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-lg font-semibold">{participantName}</h2>
+                    {type === "team" && <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">Team</span>}
+                  </div>
+                  {projectTitle && <p className="text-sm text-muted-foreground mt-0.5">{projectTitle}</p>}
+                </div>
+              </BlurFade>
+
+              {/* Dynamic Criteria */}
+              {activeStage?.criteria.map((cat: any, i: number) => (
+                <BlurFade key={cat.id} delay={0.15 + i * 0.05}>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm">{cat.name}</Label>
+                      <span className="text-xs text-muted-foreground">Max {cat.maxPoints}</span>
+                    </div>
+                    <div className="flex items-center gap-4 bg-muted/20 p-3 rounded-xl border">
+                      <input 
+                        type="range"
+                        min="0"
+                        max={cat.maxPoints}
+                        value={criteriaScores[cat.id] || 0}
+                        onChange={(e) => handleScoreChange(cat.id, e.target.value, cat.maxPoints)}
+                        className="flex-1 accent-primary"
+                      />
+                      <input 
+                        type="number" 
+                        min="0" 
+                        max={cat.maxPoints} 
+                        value={criteriaScores[cat.id] || 0}
+                        onChange={(e) => handleScoreChange(cat.id, e.target.value, cat.maxPoints)}
+                        className="w-16 p-2 rounded border text-center font-medium"
+                      />
+                    </div>
+                  </div>
                 </BlurFade>
               ))}
 
@@ -247,9 +249,6 @@ export function ScoringPage({
                     rows={3}
                     className="resize-none"
                   />
-                  <p className="text-xs text-muted-foreground text-right tabular-nums">
-                    {feedback.length}/500
-                  </p>
                 </div>
               </BlurFade>
 
@@ -263,12 +262,6 @@ export function ScoringPage({
                     className="bg-destructive/10 text-destructive text-sm p-3 rounded-lg flex items-center justify-between overflow-hidden"
                   >
                     <span>{error}</span>
-                    <button
-                      onClick={handleSubmit}
-                      className="underline font-medium cursor-pointer ml-2 shrink-0"
-                    >
-                      Try again?
-                    </button>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -284,65 +277,17 @@ export function ScoringPage({
                 >
                   {total}
                 </motion.span>
-                <span className="text-base text-muted-foreground">/25</span>
+                <span className="text-base text-muted-foreground">/{maxStageTotal}</span>
               </div>
 
               {/* Submit + No Show */}
               <div className="space-y-3 pb-8">
                 <Magnet strength={0.08}>
-                  <Button
-                    onClick={handleSubmit}
-                    disabled={submitting}
-                    className="w-full h-12 text-base cursor-pointer"
-                  >
-                    {submitting ? (
-                      <span className="flex items-center gap-2">
-                        <svg
-                          className="animate-spin h-4 w-4"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                        >
-                          <circle
-                            className="opacity-25"
-                            cx="12"
-                            cy="12"
-                            r="10"
-                            stroke="currentColor"
-                            strokeWidth="4"
-                          />
-                          <path
-                            className="opacity-75"
-                            fill="currentColor"
-                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                          />
-                        </svg>
-                        Submitting...
-                      </span>
-                    ) : (
-                      "Submit Score"
-                    )}
+                  <Button onClick={handleSubmit} disabled={submitting} className="w-full h-12 text-base cursor-pointer">
+                    {submitting ? "Submitting..." : "Submit Score"}
                   </Button>
                 </Magnet>
-
-                <button
-                  type="button"
-                  onClick={handleNoShow}
-                  disabled={submitting}
-                  className="w-full h-10 text-sm font-medium text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  <svg
-                    className="w-4 h-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    strokeWidth={1.5}
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
-                    />
-                  </svg>
+                <button type="button" onClick={handleNoShow} disabled={submitting} className="w-full h-10 text-sm font-medium text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2">
                   Student Not Present (No Show)
                 </button>
               </div>

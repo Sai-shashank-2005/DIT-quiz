@@ -34,16 +34,12 @@ export default async function ScoreCardPage({ params }: Props) {
   const aggregated = aggregateScores(scores);
   const stats = aggregated.get(participantId);
 
-  // Build per-judge breakdown
   const judgeScores = scores
     .filter((s) => !s.noShow)
     .map((s) => ({
       judgeName: s.judgeName,
-      criteriaA: s.criteriaA,
-      criteriaB: s.criteriaB,
-      criteriaC: s.criteriaC,
-      criteriaD: s.criteriaD,
-      criteriaE: s.criteriaE,
+      stageId: s.stageId,
+      criteriaScores: s.criteriaScores,
       total: s.total,
       feedback: s.feedback || "",
     }));
@@ -54,21 +50,9 @@ export default async function ScoreCardPage({ params }: Props) {
       eventDate={event.date as string}
       participantName={participant.name as string}
       projectTitle={participant.projectTitle as string}
+      stages={event.stages || []}
       judgeScores={judgeScores}
-      stats={
-        stats
-          ? {
-              avgCriteriaA: stats.avgCriteriaA,
-              avgCriteriaB: stats.avgCriteriaB,
-              avgCriteriaC: stats.avgCriteriaC,
-              avgCriteriaD: stats.avgCriteriaD,
-              avgCriteriaE: stats.avgCriteriaE,
-              avgTotal: stats.avgTotal,
-              judgeCount: stats.judgeCount,
-              feedbacks: stats.feedbacks,
-            }
-          : null
-      }
+      stats={stats || null}
     />
   );
 }

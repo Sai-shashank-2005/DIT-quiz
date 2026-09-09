@@ -233,3 +233,14 @@ export async function addParticipantsBulk(eventId: string, participantsData: any
 
   return { success: true, added, results };
 }
+
+export async function updateEventStages(eventId: string, stages: any[]) {
+  const uid = await getSessionUid();
+  if (!uid) return { error: "Not authenticated" };
+
+  await adminDb.collection("events").doc(eventId).update({
+    stages,
+  });
+
+  return { success: true };
+}
