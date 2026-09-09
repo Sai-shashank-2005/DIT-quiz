@@ -37,7 +37,7 @@ export default async function OGImage({
 
   const name = participant?.name || "Participant";
   const project = participant?.projectTitle || "";
-  const eventName = event?.name || "STEM Competition";
+  const eventName = event?.name || "DIT Competition";
 
   const categories = [
     { label: "Criteria A", value: stats?.avgCriteriaA ?? 0 },

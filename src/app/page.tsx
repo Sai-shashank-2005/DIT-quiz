@@ -271,10 +271,10 @@ function MicroscopeIcon({ className }: { className?: string }) {
 function Hero() {
   return (
     <section className="min-h-dvh flex items-center justify-center p-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.08),transparent_50%)]" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(16,185,129,0.05),transparent_50%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(33,30,100,0.08),transparent_50%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(33,30,100,0.05),transparent_50%)]" />
 
-      <div className="text-center max-w-2xl mx-auto relative z-10 space-y-8">
+      <div className="text-center max-w-full xl:max-w-screen-2xl mx-auto relative z-10 space-y-8">
         <BlurFade delay={0.1}>
           <motion.div
             className="w-36 h-36 rounded-3xl bg-primary/10 flex items-center justify-center mx-auto"
@@ -301,7 +301,7 @@ function Hero() {
           </h1>
           <BlurFade delay={0.3}>
             <p className="text-xl md:text-2xl text-muted-foreground mt-4 max-w-lg mx-auto leading-relaxed text-balance">
-              The fastest way to score STEM competitions. QR code in, scores
+              The fastest way to score DIT competitions. QR code in, scores
               out.
             </p>
           </BlurFade>
@@ -354,7 +354,7 @@ function HowItWorks() {
       number: "01",
       title: "Create an event",
       description:
-        "Admin creates a STEM competition in seconds. Add participants, set up categories.",
+        "Admin creates a DIT competition in seconds. Add participants, set up categories.",
       icon: (
         <svg
           className="w-6 h-6"
@@ -438,7 +438,7 @@ function HowItWorks() {
 
   return (
     <section id="how-it-works" className="py-24 px-6">
-      <div className="max-w-4xl mx-auto">
+      <div className="max-w-full xl:max-w-screen-2xl mx-auto">
         <BlurFade>
           <div className="text-center mb-16">
             <p className="text-xs uppercase tracking-widest text-primary font-semibold mb-3">
@@ -489,7 +489,7 @@ function Stats() {
 
   return (
     <section ref={ref} className="py-20 px-6 bg-muted/30">
-      <div className="max-w-4xl mx-auto">
+      <div className="max-w-full xl:max-w-screen-2xl mx-auto">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
           {stats.map((stat, i) => (
             <BlurFade key={stat.label} delay={0.1 + i * 0.1}>
@@ -644,7 +644,7 @@ function Features() {
 
   return (
     <section id="features" className="py-24 px-6">
-      <div className="max-w-4xl mx-auto">
+      <div className="max-w-full xl:max-w-screen-2xl mx-auto">
         <BlurFade>
           <div className="text-center mb-16">
             <p className="text-xs uppercase tracking-widest text-primary font-semibold mb-3">
@@ -682,9 +682,9 @@ function Features() {
 function CTA() {
   return (
     <section id="get-started" className="py-24 px-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.08),transparent_60%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(33,30,100,0.08),transparent_60%)]" />
 
-      <div className="max-w-2xl mx-auto text-center relative z-10 space-y-8">
+      <div className="max-w-full xl:max-w-screen-2xl mx-auto text-center relative z-10 space-y-8">
         <BlurFade>
           <img
             src="/logo.jpeg"
@@ -695,12 +695,12 @@ function CTA() {
 
         <BlurFade delay={0.1}>
           <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-balance">
-            Ready to score your next STEM event?
+            Ready to score your next DIT event?
           </h2>
         </BlurFade>
 
         <BlurFade delay={0.2}>
-          <p className="text-muted-foreground text-lg max-w-md mx-auto">
+          <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
             Set up in 2 minutes. No credit card. No accounts for judges. Just
             science.
           </p>
@@ -740,7 +740,7 @@ function CTA() {
 function Footer() {
   return (
     <footer className="py-8 px-6 border-t">
-      <div className="max-w-4xl mx-auto flex items-center justify-between text-xs text-muted-foreground">
+      <div className="max-w-full xl:max-w-screen-2xl mx-auto flex items-center justify-between text-xs text-muted-foreground">
         <div className="font-medium">
           <ShinyText text="DIT" speed={5} className="text-xs font-semibold" />
           <span>Leaderboard</span>
@@ -756,6 +756,10 @@ export default function Home() {
   return (
     <div className="bg-background">
       <Hero />
+      <HowItWorks />
+      <Stats />
+      <Features />
+      <CTA />
       <Footer />
     </div>
   );

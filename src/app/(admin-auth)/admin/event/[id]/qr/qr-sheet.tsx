@@ -52,7 +52,7 @@ export function QRSheet({ eventName, qrToken, eventId }: QRSheetProps) {
       ctx!.fillRect(0, 0, 560, 560);
       ctx!.drawImage(img, 0, 0, 560, 560);
       const a = document.createElement("a");
-      a.download = `stemscore-qr-${qrToken}.png`;
+      a.download = `ditscore-qr-${qrToken}.png`;
       a.href = canvas.toDataURL("image/png");
       a.click();
       toast.success("QR code downloaded!");
@@ -129,12 +129,13 @@ export function QRSheet({ eventName, qrToken, eventId }: QRSheetProps) {
               <h2 className="text-3xl font-bold tracking-tight print:text-4xl">
                 <span className="print:hidden">
                   <ShinyText
-                    text="STEM"
-                    speed={4}
-                    className="text-3xl font-bold tracking-tight"
+                    text="DIT"
                   />
+                  <span className="text-muted-foreground ml-1 hidden sm:inline">
+                    Score
+                  </span>
                 </span>
-                <span className="hidden print:inline">STEM</span>
+                <span className="hidden print:inline">DIT</span>
                 <span className="text-muted-foreground print:text-gray-400">
                   Score
                 </span>

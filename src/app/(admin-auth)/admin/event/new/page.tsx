@@ -57,7 +57,7 @@ export default function NewEventPage() {
       <div className="flex-1 p-5 max-w-lg mx-auto w-full">
         <BlurFade delay={0.1}>
           <p className="text-sm text-muted-foreground mb-6">
-            Set up a new STEM competition for judges to score.
+            Set up a new DIT competition for judges to score.
           </p>
         </BlurFade>
 

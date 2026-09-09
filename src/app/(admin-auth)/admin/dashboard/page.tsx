@@ -75,7 +75,7 @@ export default async function DashboardPage() {
         }
       />
 
-      <div className="flex-1 p-5 max-w-3xl mx-auto w-full">
+      <div className="flex-1 p-5 max-w-full xl:max-w-7xl mx-auto w-full">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-semibold">Events</h2>
           <Link href="/admin/event/new">
