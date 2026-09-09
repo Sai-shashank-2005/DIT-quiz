@@ -56,3 +56,7 @@ test-results/
 
 # gstack
 .gstack/
+
+*.xlsx
+.xlsx
+.xls

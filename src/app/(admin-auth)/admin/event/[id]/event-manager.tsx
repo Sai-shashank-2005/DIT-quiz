@@ -130,19 +130,28 @@ export function EventManager({
       let failed = 0;
       let skipped = 0;
 
-      for (const row of json) {
-        // AIxcelerate specific headers mapping
-        const teamName = row["Team Name"] || row["Name"] || row["participantname"] || "";
-        const projectTitle = row["Project Title"] || row["project name"] || "";
-        const projectCategory = row["Select Theme"] || row["category"] || "";
+      for (const rawRow of json) {
+        const row: Record<string, any> = {};
+        for (const [k, v] of Object.entries(rawRow)) {
+           // Safely normalize keys by removing spaces, parenthesis, and ampersands
+           let normalizedKey = k.toLowerCase().replace(/ /g, "").replace(/\(/g, "").replace(/\)/g, "").replace(/&/g, "").trim();
+           row[normalizedKey] = v;
+        }
+
+        const teamName = row["teamname"] || row["name"] || row["participantname"] || "";
+        const projectTitle = row["projecttitle"] || row["projectname"] || "";
+        const projectCategory = row["selecttheme"] || row["category"] || "";
         
-        // Members extraction
         const possibleMemberCols = [
-          "Team Leader Name",
-          "Team Member 1 Name & Roll No (Ex: Name (AM2500))",
-          "Team Member 2 Name & Roll No",
-          "Team Member 3 Name & Roll No",
-          "Team Member 4 Name & Roll No"
+          "teamleadername",
+          "teammember1namerollnoexnameam2500",
+          "teammember2namerollno",
+          "teammember3namerollno",
+          "teammember4namerollno",
+          "teammember1",
+          "teammember2",
+          "teammember3",
+          "teammember4"
         ];
         
         let members: string[] = [];
@@ -152,9 +161,8 @@ export function EventManager({
            }
         }
         
-        // If not using the exact AIxcelerate format, try finding generic names
         if (members.length === 0) {
-           const genericName = row["participantname"] || row["Name"] || row["names"] || "";
+           const genericName = row["participantname"] || row["name"] || row["names"] || "";
            if (genericName) {
               members = String(genericName).split(",").map(n => n.trim()).filter(Boolean);
            }
@@ -166,7 +174,7 @@ export function EventManager({
         }
 
         const displayName = teamName || members[0] || "Unknown";
-        const isTeamEntry = members.length > 1 || (teamName && teamName.toLowerCase() !== members[0]?.toLowerCase());
+        const isTeamEntry = members.length > 1 || (teamName && teamName.toLowerCase() !== (members[0] || "").toLowerCase());
 
         const formData = new FormData();
         formData.set("name", displayName);
