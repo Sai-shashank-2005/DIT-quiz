@@ -11,6 +11,7 @@ import { FadeIn } from "@/components/fade-in";
 import { BlurFade } from "@/components/reactbits/blur-fade";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import * as XLSX from "xlsx";
 
 interface Participant {
   id: string;
@@ -106,156 +107,110 @@ export function EventManager({
     setAdding(false);
   }
 
-  async function handleCSVImport(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setImporting(true);
-    const text = await file.text();
-    const lines = text.split("\n").map((l) => l.trimEnd()).filter(Boolean);
+    
+    try {
+      const data = await file.arrayBuffer();
+      const workbook = XLSX.read(data);
+      const firstSheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[firstSheetName];
+      const json: any[] = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
 
-    if (lines.length < 2) {
-      toast.error("File is empty or has no data rows.");
-      setImporting(false);
-      return;
-    }
+      if (json.length === 0) {
+        toast.error("File is empty or has no data rows.");
+        setImporting(false);
+        return;
+      }
 
-    // CSV parser that handles quoted fields with commas inside
-    function parseCSVLine(line: string): string[] {
-      const fields: string[] = [];
-      let current = "";
-      let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') {
-          inQuotes = !inQuotes;
-        } else if ((ch === "," || ch === "\t") && !inQuotes) {
-          fields.push(current.trim());
-          current = "";
+      let added = 0;
+      let failed = 0;
+      let skipped = 0;
+
+      for (const row of json) {
+        // AIxcelerate specific headers mapping
+        const teamName = row["Team Name"] || row["Name"] || row["participantname"] || "";
+        const projectTitle = row["Project Title"] || row["project name"] || "";
+        const projectCategory = row["Select Theme"] || row["category"] || "";
+        
+        // Members extraction
+        const possibleMemberCols = [
+          "Team Leader Name",
+          "Team Member 1 Name & Roll No (Ex: Name (AM2500))",
+          "Team Member 2 Name & Roll No",
+          "Team Member 3 Name & Roll No",
+          "Team Member 4 Name & Roll No"
+        ];
+        
+        let members: string[] = [];
+        for (const col of possibleMemberCols) {
+           if (row[col] && String(row[col]).trim()) {
+              members.push(String(row[col]).trim());
+           }
+        }
+        
+        // If not using the exact AIxcelerate format, try finding generic names
+        if (members.length === 0) {
+           const genericName = row["participantname"] || row["Name"] || row["names"] || "";
+           if (genericName) {
+              members = String(genericName).split(",").map(n => n.trim()).filter(Boolean);
+           }
+        }
+
+        if (!teamName && members.length === 0) {
+          skipped++;
+          continue;
+        }
+
+        const displayName = teamName || members[0] || "Unknown";
+        const isTeamEntry = members.length > 1 || (teamName && teamName.toLowerCase() !== members[0]?.toLowerCase());
+
+        const formData = new FormData();
+        formData.set("name", displayName);
+        formData.set("projectTitle", projectTitle);
+        formData.set("projectCategory", projectCategory);
+        if (isTeamEntry) {
+          formData.set("type", "team");
+          formData.set("members", members.join(","));
         } else {
-          current += ch;
+          formData.set("type", "individual");
+        }
+
+        const result = await addParticipant(eventId, formData);
+        if (result.error) {
+          failed++;
+        } else {
+          setParticipants((prev) => [
+            ...prev,
+            {
+              id: result.id!,
+              name: displayName,
+              projectTitle,
+              type: isTeamEntry ? "team" : "individual",
+              members,
+              projectCategory,
+            },
+          ]);
+          added++;
         }
       }
-      fields.push(current.trim());
-      return fields;
-    }
 
-    const firstLine = lines[0];
-    const headerFields = parseCSVLine(firstLine);
+      const msg = [`${added} imported`];
+      if (failed > 0) msg.push(`${failed} failed`);
+      if (skipped > 0) msg.push(`${skipped} skipped`);
 
-    // Parse header to find column indices
-    const headers = headerFields.map((h) => h.toLowerCase().replace(/[()]/g, ""));
-
-    console.log("[CSV Import] Headers:", headers);
-
-    const colMap = {
-      email: headers.findIndex((h) => h.includes("email")),
-      power: headers.findIndex((h) => h.includes("power") || h.includes("outlet")),
-      location: headers.findIndex((h) => h === "location"),
-      table: headers.findIndex((h) => h === "table"),
-      names: headers.findIndex((h) => h.includes("participantname") || h === "name" || h === "names"),
-      teamCount: headers.findIndex((h) => h.includes("teamcount") || h.includes("team count") || h === "count"),
-      teacher: headers.findIndex((h) => h.includes("teacher")),
-      project: headers.findIndex((h) => h.includes("project name")),
-      category: headers.findIndex((h) => h.includes("category")),
-    };
-
-    console.log("[CSV Import] Column map:", colMap);
-
-    const hasKnownHeaders = colMap.names !== -1 || colMap.email !== -1;
-
-    const dataLines = hasKnownHeaders ? lines.slice(1) : (
-      firstLine.toLowerCase().includes("name") || firstLine.toLowerCase().includes("email")
-        ? lines.slice(1)
-        : lines
-    );
-
-    let added = 0;
-    let failed = 0;
-    let skipped = 0;
-
-    for (const line of dataLines) {
-      if (!line.trim()) continue;
-
-      const parts = parseCSVLine(line);
-
-      // Parse columns
-      const participantNames = hasKnownHeaders
-        ? (colMap.names !== -1 ? parts[colMap.names] || "" : "")
-        : (parts[0] || "");
-      const projectTitle = hasKnownHeaders
-        ? (colMap.project !== -1 ? parts[colMap.project] || "" : "")
-        : (parts[1] || "");
-
-      const parentEmail = hasKnownHeaders
-        ? (colMap.email !== -1 ? parts[colMap.email] || "" : "")
-        : "";
-      const powerVal = hasKnownHeaders
-        ? (colMap.power !== -1 ? parts[colMap.power] || "" : "")
-        : "";
-      const needsOutlet = powerVal.toLowerCase() === "yes";
-
-      const projectCategory = hasKnownHeaders
-        ? (colMap.category !== -1 ? parts[colMap.category] || "" : "")
-        : "";
-      const teamCount = hasKnownHeaders && colMap.teamCount !== -1
-        ? Number(parts[colMap.teamCount]) || 1
-        : 1;
-
-      if (!participantNames.trim()) { skipped++; continue; }
-
-      // Split names by comma — the CSV parser already extracted the quoted field correctly
-      // so "Aadhi Om Prakash, Ahir Rakshit" is now the raw string with commas
-      const nameList = participantNames.split(",").map((n) => n.trim()).filter(Boolean);
-      const isTeamEntry = teamCount > 1 || nameList.length > 1;
-      const members = isTeamEntry ? nameList : [];
-
-      console.log(`[CSV Import] "${participantNames}" → teamCount=${teamCount}, nameList=${nameList.length}, isTeam=${isTeamEntry}`, members);
-
-      // Team name: use project name if it's real, otherwise Team#Location
-      const displayName = isTeamEntry
-        ? (projectTitle && projectTitle.toLowerCase() !== "tbd" && projectTitle.trim() !== ""
-          ? projectTitle
-          : `Team#${location || "?"}`)
-        : nameList[0];
-
-      const formData = new FormData();
-      formData.set("name", displayName);
-      formData.set("projectTitle", projectTitle || "");
-      formData.set("projectCategory", projectCategory);
-      if (isTeamEntry) {
-        formData.set("type", "team");
-        formData.set("members", members.join(","));
-      }
-
-      const result = await addParticipant(eventId, formData);
-      if (result.error) {
-        failed++;
+      if (added > 0) {
+        toast.success(msg.join(", "));
+        router.refresh();
       } else {
-        setParticipants((prev) => [
-          ...prev,
-          {
-            id: result.id!,
-            name: displayName,
-            projectTitle: projectTitle || "",
-            type: isTeamEntry ? "team" : "individual",
-            members,
-            projectCategory,
-          },
-        ]);
-        added++;
+        toast.error(msg.join(", ") || "No participants found.");
       }
-    }
-
-    const msg = [`${added} imported`];
-    if (failed > 0) msg.push(`${failed} failed`);
-    if (skipped > 0) msg.push(`${skipped} skipped`);
-
-    if (added > 0) {
-      toast.success(msg.join(", "));
-      router.refresh();
-    } else {
-      toast.error(msg.join(", ") || "No participants found.");
+    } catch (error) {
+      console.error(error);
+      toast.error("Error parsing file.");
     }
 
     setImporting(false);
@@ -425,8 +380,8 @@ export function EventManager({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv,.txt"
-                onChange={handleCSVImport}
+                accept=".csv,.txt,.xlsx,.xls"
+                onChange={handleFileImport}
                 className="hidden"
                 id="csv-upload"
               />
@@ -443,7 +398,7 @@ export function EventManager({
                     <svg className="w-3.5 h-3.5 mr-1.5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
                     </svg>
-                    Import CSV
+                    Import XLSX/CSV
                   </>
                 )}
               </Button>
