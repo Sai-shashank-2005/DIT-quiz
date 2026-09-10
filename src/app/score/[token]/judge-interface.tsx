@@ -33,6 +33,7 @@ interface Event {
     projectTitle: string;
     type?: string;
     members?: string[];
+    registrationNumber?: string;
   }[];
 }
 
@@ -655,6 +656,7 @@ export function JudgeInterface({
                       members={p.members}
                       scored={scoredIds.has(p.id)}
                       noShow={noShowIds.has(p.id)}
+                      registrationNumber={p.registrationNumber}
                       onClick={() =>
                         router.push(`/score/${token}/rate/${p.id}`)
                       }

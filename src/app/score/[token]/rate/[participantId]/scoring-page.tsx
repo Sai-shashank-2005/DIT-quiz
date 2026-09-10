@@ -23,6 +23,9 @@ interface ScoringPageProps {
   members?: string[];
   location?: number;
   table?: number;
+  registrationNumber?: string;
+  description?: string;
+  summary?: string;
   stages: any[];
 }
 
@@ -38,6 +41,9 @@ export function ScoringPage({
   members,
   location,
   table,
+  registrationNumber,
+  description,
+  summary,
   stages,
 }: ScoringPageProps) {
   const router = useRouter();
@@ -197,12 +203,34 @@ export function ScoringPage({
 
               {/* Participant info */}
               <BlurFade delay={0.1}>
-                <div className="bg-muted/30 rounded-xl p-4">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-lg font-semibold">{participantName}</h2>
-                    {type === "team" && <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">Team</span>}
+                <div className="bg-muted/30 rounded-xl p-4 space-y-3">
+                  <div>
+                    {registrationNumber && (
+                      <div className="text-sm font-bold text-primary mb-1">
+                        {registrationNumber}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-lg font-semibold">
+                        {participantName} 
+                      </h2>
+                      {type === "team" && <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">Team</span>}
+                    </div>
+                    {projectTitle && <p className="text-sm text-muted-foreground mt-0.5 font-medium">{projectTitle}</p>}
                   </div>
-                  {projectTitle && <p className="text-sm text-muted-foreground mt-0.5">{projectTitle}</p>}
+
+                  {description && (
+                    <div className="text-xs text-foreground/80 mt-2">
+                      <strong className="text-muted-foreground block mb-0.5">Description:</strong>
+                      {description}
+                    </div>
+                  )}
+                  {summary && (
+                    <div className="text-xs text-foreground/80">
+                      <strong className="text-muted-foreground block mb-0.5">Summary:</strong>
+                      {summary}
+                    </div>
+                  )}
                 </div>
               </BlurFade>
 

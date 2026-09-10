@@ -213,6 +213,9 @@ export async function addParticipantsBulk(eventId: string, participantsData: any
       type: parsed.data.type,
       members: parsed.data.members || [],
       projectCategory: parsed.data.projectCategory || "",
+      registrationNumber: parsed.data.registrationNumber || "",
+      description: parsed.data.description || "",
+      summary: parsed.data.summary || "",
       createdAt: new Date().toISOString(),
     });
     
@@ -223,6 +226,7 @@ export async function addParticipantsBulk(eventId: string, participantsData: any
       type: parsed.data.type,
       members: parsed.data.members || [],
       projectCategory: parsed.data.projectCategory || "",
+      registrationNumber: parsed.data.registrationNumber || "",
     });
     added++;
   }

@@ -11,6 +11,7 @@ interface ParticipantCardProps {
   members?: string[];
   scored: boolean;
   noShow?: boolean;
+  registrationNumber?: string;
   onClick: () => void;
 }
 
@@ -21,6 +22,7 @@ export function ParticipantCard({
   members,
   scored,
   noShow,
+  registrationNumber,
   onClick,
 }: ParticipantCardProps) {
   return (
@@ -83,10 +85,16 @@ export function ParticipantCard({
           )}
         </div>
 
-        {/* Text */}
         <div className="min-w-0 flex-1">
+          {registrationNumber && (
+            <div className="text-xs font-bold text-primary mb-0.5">
+              {registrationNumber}
+            </div>
+          )}
           <div className="flex items-center gap-1.5">
-            <span className="font-medium text-sm truncate">{name}</span>
+            <span className="font-medium text-sm truncate">
+              {name}
+            </span>
             {type === "team" && (
               <span className="shrink-0 text-[9px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">
                 Team

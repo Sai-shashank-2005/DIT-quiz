@@ -32,6 +32,7 @@ interface Props {
       table?: number;
       type?: string;
       members?: string[];
+      registrationNumber?: string;
     }
   >;
 }
@@ -384,6 +385,7 @@ export function LeaderboardView({
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="font-semibold text-base sm:text-lg text-foreground/90">
                                     {entry.participant.name}
+                                    {entry.participant.registrationNumber && ` ${entry.participant.registrationNumber}`}
                                   </span>
                                   {entry.participant.type === "team" && (
                                     <span className="text-[9px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded shrink-0">

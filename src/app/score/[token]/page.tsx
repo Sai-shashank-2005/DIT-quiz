@@ -36,6 +36,7 @@ async function getEventByToken(token: string) {
     members?: string[];
     table?: number;
     location?: number;
+    registrationNumber?: string;
   }[];
 
   return {

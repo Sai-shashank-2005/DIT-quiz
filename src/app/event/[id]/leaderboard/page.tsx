@@ -30,6 +30,7 @@ export default async function LeaderboardPage({ params }: Props) {
         table?: number;
         type?: string;
         members?: string[];
+        registrationNumber?: string;
       },
     ]),
   );

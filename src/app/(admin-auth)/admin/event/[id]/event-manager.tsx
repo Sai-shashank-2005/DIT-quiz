@@ -20,6 +20,9 @@ interface Participant {
   type?: string;
   members?: string[];
   projectCategory?: string;
+  registrationNumber?: string;
+  description?: string;
+  summary?: string;
 }
 
 export function EventManager({
@@ -141,6 +144,9 @@ export function EventManager({
         const teamName = row["teamname"] || row["name"] || row["participantname"] || "";
         const projectTitle = row["projecttitle"] || row["projectname"] || row["proposedprojectinnovationtitle"] || "";
         const projectCategory = row["category"] || row["selectyouraiinnovationtrack"] || row["selecttheme"] || "";
+        const registrationNumber = row["registrationid"] || row["registrationnumber"] || row["ditnumber"] || row["id"] || "";
+        const description = row["problem"] || row["whatproblemareyoutryingtosolve"] || row["description"] || "";
+        const summary = row["solution"] || row["whatisyourproposedsolution"] || row["summary"] || "";
         
         let members: string[] = [];
         for (const [rawK, v] of Object.entries(rawRow)) {
@@ -174,7 +180,10 @@ export function EventManager({
           projectTitle: projectTitle,
           projectCategory: projectCategory,
           type: isTeamEntry ? "team" : "individual",
-          members: members
+          members: members,
+          registrationNumber: registrationNumber,
+          description: description,
+          summary: summary
         });
       }
 
@@ -493,7 +502,9 @@ const msg = [`${added} imported`];
                             onClick={() => router.push(`/card/${eventId}/${p.id}`)}
                           >
                             <div className="flex items-center gap-2">
-                              <span className="font-semibold text-sm">{p.name}</span>
+                              <span className="font-semibold text-sm">
+                                {p.name} {p.registrationNumber && <span className="text-muted-foreground">{p.registrationNumber}</span>}
+                              </span>
                               <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">
                                 {p.members?.length || 0} members
                               </span>
@@ -564,7 +575,9 @@ const msg = [`${added} imported`];
                           className="min-w-0 mr-3 flex-1 cursor-pointer"
                           onClick={() => router.push(`/card/${eventId}/${p.id}`)}
                         >
-                          <div className="font-medium text-sm">{p.name}</div>
+                          <div className="font-medium text-sm">
+                            {p.name} {p.registrationNumber && <span className="text-muted-foreground">{p.registrationNumber}</span>}
+                          </div>
                           <div className="text-xs text-muted-foreground mt-0.5">
                             {p.projectTitle && <span>{p.projectTitle}</span>}
                             {p.projectCategory && <span className="ml-1.5">· {p.projectCategory}</span>}
@@ -606,7 +619,9 @@ const msg = [`${added} imported`];
                     onClick={() => router.push(`/card/${eventId}/${p.id}`)}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm">{p.name}</span>
+                      <span className="font-medium text-sm">
+                        {p.name} {p.registrationNumber && <span className="text-muted-foreground">{p.registrationNumber}</span>}
+                      </span>
                       {p.type === "team" ? (
                         <span className="shrink-0 text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded">
                           Team · {p.members?.length || 0}

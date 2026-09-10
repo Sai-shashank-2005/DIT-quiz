@@ -70,6 +70,9 @@ export const participantSchema = z.object({
   type: z.enum(["individual", "team"]).default("individual"),
   members: z.array(z.string().max(500)).max(10).optional().default([]),
   projectCategory: z.string().max(500).optional().default(""),
+  registrationNumber: z.string().max(100).optional().default(""),
+  description: z.string().max(5000).optional().default(""),
+  summary: z.string().max(5000).optional().default(""),
 });
 
 export type ScoreInput = z.infer<typeof scoreSchema>;
