@@ -6,7 +6,14 @@
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "emulators": "firebase emulators:start",
+    "seed": "tsx scripts/seed.ts",
+    "nexus:sync": "node .gitnexus/run.cjs analyze --index-only"
   },
   "dependencies": {
     "@base-ui/react": "^1.3.0",
