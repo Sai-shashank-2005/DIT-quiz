@@ -1,6 +1,11 @@
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/quiz/server/auth";
 import { requireOwnedQuiz } from "@/lib/quiz/server/quizzes";
+import {
+  getOriginFromHeaders,
+  normalizeJoinUrl,
+} from "@/lib/quiz/server/tokens";
 import { QuizQRSheet } from "./qr-sheet";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +55,9 @@ export default async function QuizQRPage({
   } catch {
     notFound();
   }
+
+  const requestOrigin = getOriginFromHeaders(await headers());
+  joinUrl = normalizeJoinUrl(joinUrl, requestOrigin);
 
   return (
     <QuizQRSheet

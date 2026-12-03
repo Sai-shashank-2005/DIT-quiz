@@ -1,6 +1,7 @@
 import { requireAdminSession, requireOriginCheck } from "@/lib/quiz/server/auth";
 import { handleApiError, jsonOk } from "@/lib/quiz/server/http";
 import { rotateRunJoinToken } from "@/lib/quiz/server/lobby";
+import { getOriginFromHeaders } from "@/lib/quiz/server/tokens";
 
 export async function POST(
   request: Request,
@@ -10,7 +11,8 @@ export async function POST(
     requireOriginCheck(request);
     const session = await requireAdminSession();
     const { quizId, runId } = await context.params;
-    const originFallback = new URL(request.url).origin;
+    const originFallback =
+      getOriginFromHeaders(request.headers) ?? new URL(request.url).origin;
     const result = await rotateRunJoinToken(
       quizId,
       runId,
