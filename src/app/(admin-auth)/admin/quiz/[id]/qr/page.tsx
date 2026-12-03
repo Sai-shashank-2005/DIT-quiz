@@ -1,5 +1,4 @@
 import { notFound, redirect } from "next/navigation";
-import { adminDb } from "@/lib/firebase-admin";
 import { getAdminSession } from "@/lib/quiz/server/auth";
 import { requireOwnedQuiz } from "@/lib/quiz/server/quizzes";
 import { QuizQRSheet } from "./qr-sheet";

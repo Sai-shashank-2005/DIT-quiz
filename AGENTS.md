@@ -7,25 +7,19 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## Project Context & Workflows (Token-Efficient Reference)
 
-- **Stack**: Next.js 16.2.1 (App Router, `next build --webpack` for `next-pwa`), React 19, TypeScript 5, Tailwind CSS 4, shadcn/ui, Firebase (Client SDK + Admin SDK + Local Emulator Suite), Zod 4, Recharts, Vitest, Playwright.
-- **Data Model (Firestore)**:
-  - `events/{eventId}` — `name`, `date`, `status`, `qrToken`, `adminUid`, `leaderboardMode` (`"hidden" | "live" | "revealed"`), `stages[]` (`{ id, name, enabled, criteria: [{ id, name, maxPoints }] }`).
-  - `events/{eventId}/participants/{participantId}` — `name`, `projectTitle`, `type` (`"individual" | "team"`), `members[]`, `projectCategory`, `registrationNumber`, `description`, `summary`.
-  - `events/{eventId}/scores/{scoreId}` — `scoreId` = `${judgeName}_${stageId}_${participantId}`; fields `participantId`, `judgeName`, `stageId`, `criteriaScores`, `feedback`, `total`, `noShow?`.
+- **Stack**: Next.js 16.2.1 (App Router, `next build --webpack`; `next-pwa` disabled for MVP safety), React 19, TypeScript 5, Tailwind CSS 4, shadcn/ui, Firebase (Client SDK + Admin SDK + Local Emulator Suite), `server-only`, Zod 4, `xlsx`, Vitest, Playwright.
+- **Data Model (Firestore — deny-by-default rules)**:
+  - Private (server-only): `quizzes/{quizId}`, `versions/{versionId}/questions/{questionId}`, `quizJoinTokens/{tokenHash}`, `runs/{runId}`, `students/{uid}`, `rounds/{roundId}/answers/{uid}`, `studentStats/{uid}`, `audit/{logId}`.
+  - Projections (client `onSnapshot`): `quizViews/{runId}` (+ `current/question` while `question_open` for active enrolled students), `quizPublicBoards/{runId}` (readable only when `mode in ['live', 'final']`).
 - **Key Routes & Modules**:
-  - Public: `/` (`src/app/page.tsx`), `/score/[token]` & `/score/[token]/rate/[participantId]`, `/event/[id]/leaderboard`, `/card/[eventId]/[participantId]` (+ `opengraph-image.tsx`).
-  - Admin (cookie `session` checked in `src/app/(admin-auth)/layout.tsx`): `/admin/login`, `/admin/dashboard`, `/admin/event/new`, `/admin/event/[id]`, `/admin/event/[id]/qr`.
-  - API: `GET /api/events/[eventId]/export` (`xlsx` export).
-  - Core logic: `src/lib/schemas.ts`, `src/lib/aggregate.ts`, `src/lib/actions/{auth,events,scores}.ts`, `src/hooks/use-scores.ts`.
+  - Public: `/` (`src/app/page.tsx`), `/join/[token]`, `/play/[quizId]/[runId]` (+ `/results`), `/quiz/[id]/leaderboard/[runId]`.
+  - Admin (`quiz_admin_session` Firebase session cookie + `admin: true` claim): `/admin/login`, `/admin/dashboard`, `/admin/quiz/new`, `/admin/quiz/[id]`, `/admin/quiz/[id]/qr`, `/admin/quiz/[id]/run/[runId]`.
+  - API: `/api/auth/admin/session`, `/api/admin/quizzes/**`, `/api/quiz/join`, `/api/quiz/[quizId]/[runId]/{me,answers,results}`, `/api/time`.
+  - Core logic: `src/lib/quiz/{schemas,ranking,state-machine,xlsx-parser,export-builder}.ts`, `src/lib/quiz/server/{auth,http,rate-limit,quizzes,tokens,lobby,runs,submit-answer,leaderboard,results,export}.ts`.
 - **Commands**:
   - `npm run dev` | `npm run build` | `npm run lint` | `npm run typecheck`
-  - `npm run test` (Vitest; currently no `__tests__/` files after dynamic-stages refactor) | `npm run test:e2e` (Playwright; requires dev server + emulators)
-  - `npm run emulators` (Auth `:9099`, Firestore `:8080`, UI `:4000`) | `npm run seed` (`npx tsx scripts/seed.ts`)
-  - `npm run nexus:sync` (refresh GitNexus index after edits; `.gitnexusrc` pins `pdg: true`, `.gitnexusignore` excludes `scratch/`)
-- **Known Quirks**:
-  - `aggregateScores` (`src/lib/aggregate.ts`) currently passes `0` to `assignRibbon(0)` because stage max points live on `event.stages`, not on `Score[]`.
-  - `addParticipant` (`src/lib/actions/events.ts`) passes fields like `grade`/`parentEmail`/`table`/`location` into `participantSchema.safeParse`, which strips keys not declared in `src/lib/schemas.ts`, whereas `updateParticipant` writes them directly.
-  - `e2e/*.spec.ts` references `../../files/CombinedScienceFair.csv` outside this repo.
+  - `npm run test` (Vitest unit tests) | `npm run test:rules` (Firestore emulator rules tests) | `npm run test:e2e` (Playwright)
+  - `npm run emulators` | `npm run seed` (`tsx scripts/seed-quiz.ts`) | `npm run nexus:sync`
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

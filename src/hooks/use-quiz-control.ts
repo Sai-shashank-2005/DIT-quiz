@@ -92,12 +92,13 @@ export function useCurrentQuestion(
   state: RunState | undefined,
   enabled: boolean,
 ) {
-  const [question, setQuestion] = useState<SanitizedQuestion | null>(null);
+  const [rawQuestion, setRawQuestion] = useState<SanitizedQuestion | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const isQuestionOpen = Boolean(runId && enabled && state === "question_open");
+
   useEffect(() => {
-    if (!runId || !enabled || state !== "question_open") {
-      setQuestion(null);
+    if (!isQuestionOpen) {
       return;
     }
 
@@ -106,11 +107,11 @@ export function useCurrentQuestion(
       ref,
       (snap) => {
         if (!snap.exists()) {
-          setQuestion(null);
+          setRawQuestion(null);
           return;
         }
         const d = snap.data();
-        setQuestion({
+        setRawQuestion({
           roundId: d.roundId as string,
           prompt: d.prompt as string,
           options: d.options as Array<{ id: OptionId; text: string }>,
@@ -123,8 +124,7 @@ export function useCurrentQuestion(
         setError(null);
       },
       () => {
-        // Clear stale question on permission/visibility failure
-        setQuestion(null);
+        setRawQuestion(null);
         setError("Waiting for question sync...");
       },
     );
@@ -132,7 +132,10 @@ export function useCurrentQuestion(
     return () => {
       unsubscribe();
     };
-  }, [runId, state, enabled]);
+  }, [runId, isQuestionOpen]);
 
-  return { question, error };
+  return {
+    question: isQuestionOpen ? rawQuestion : null,
+    error: isQuestionOpen ? error : null,
+  };
 }

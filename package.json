@@ -8,11 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run __tests__/unit",
+    "test:rules": "vitest run __tests__/integration",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "emulators": "firebase emulators:start",
-    "seed": "tsx scripts/seed.ts",
+    "seed": "tsx scripts/seed-quiz.ts",
     "nexus:sync": "node .gitnexus/run.cjs analyze --index-only"
   },
   "dependencies": {

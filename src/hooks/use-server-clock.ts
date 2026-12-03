@@ -20,7 +20,6 @@ export function useServerClock() {
       if (!res.ok) return;
       const data = (await res.json()) as { serverNowMs?: number };
       if (typeof data.serverNowMs === "number") {
-        // Midpoint compensation approximates one-way latency
         const rtt = Math.max(0, t1 - t0);
         anchorRef.current = {
           serverMs: data.serverNowMs + rtt / 2,
@@ -34,7 +33,9 @@ export function useServerClock() {
   }, []);
 
   useEffect(() => {
-    void sync();
+    const initialTimer = setTimeout(() => {
+      void sync();
+    }, 0);
     const interval = setInterval(() => {
       void sync();
     }, 30_000);
@@ -52,6 +53,7 @@ export function useServerClock() {
     window.addEventListener("online", handleOnline);
 
     return () => {
+      clearTimeout(initialTimer);
       clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisible);
       window.removeEventListener("online", handleOnline);
@@ -69,23 +71,28 @@ export function useServerClock() {
 
 export function useCountdown(closesAtMs: number | null) {
   const { synced, getEstimatedServerNowMs } = useServerClock();
-  const [remainingSec, setRemainingSec] = useState<number>(() =>
-    computeRemainingSeconds(closesAtMs, Date.now()),
-  );
+  const [tickNow, setTickNow] = useState<{
+    target: number | null;
+    remaining: number;
+  }>({
+    target: null,
+    remaining: 0,
+  });
 
   useEffect(() => {
-    if (!closesAtMs) {
-      setRemainingSec(0);
-      return;
-    }
+    if (!closesAtMs) return;
 
     const update = () => {
-      setRemainingSec(
-        computeRemainingSeconds(closesAtMs, getEstimatedServerNowMs()),
-      );
+      setTickNow({
+        target: closesAtMs,
+        remaining: computeRemainingSeconds(
+          closesAtMs,
+          getEstimatedServerNowMs(),
+        ),
+      });
     };
 
-    update();
+    const initialTimer = setTimeout(update, 0);
     const timer = setInterval(update, 250);
     const onVis = () => {
       if (document.visibilityState === "visible") update();
@@ -93,10 +100,17 @@ export function useCountdown(closesAtMs: number | null) {
     document.addEventListener("visibilitychange", onVis);
 
     return () => {
+      clearTimeout(initialTimer);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [closesAtMs, synced, getEstimatedServerNowMs]);
+
+  const remainingSec = !closesAtMs
+    ? 0
+    : tickNow.target === closesAtMs
+      ? tickNow.remaining
+      : 0;
 
   return {
     remainingSec,

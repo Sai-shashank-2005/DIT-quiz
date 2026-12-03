@@ -14,19 +14,19 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DIT Leaderboard — DIT Competition Scoring",
+  title: "DIT Live Quiz — Synchronized Quiz Leaderboard",
   description:
-    "QR code-based scoring for DIT competitions. Judges scan, score, done. No accounts needed.",
+    "Mobile-first synchronized MCQ quiz platform with individual and 10-team live rankings.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "DIT Leaderboard",
+    title: "DIT Live Quiz",
   },
   openGraph: {
-    title: "DIT Leaderboard — DIT Competition Scoring",
+    title: "DIT Live Quiz — Synchronized Quiz Leaderboard",
     description:
-      "QR code-based scoring for DIT competitions. Judges scan, score, done.",
+      "Scan QR to join a live synchronized quiz with real-time individual and team rankings.",
     type: "website",
   },
 };

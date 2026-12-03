@@ -62,5 +62,6 @@ test-results/
 .gitnexus/
 
 *.xlsx
+!e2e/fixtures/*.xlsx
 .xlsx
 .xls

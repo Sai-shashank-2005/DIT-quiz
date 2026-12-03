@@ -1,5 +1,4 @@
 import "server-only";
-import { adminDb } from "@/lib/firebase-admin";
 import { quizSettingsSchema, type OptionId } from "@/lib/quiz/schemas";
 import {
   buildRunExportWorkbook,
