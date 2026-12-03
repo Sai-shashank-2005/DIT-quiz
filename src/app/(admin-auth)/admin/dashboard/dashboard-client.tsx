@@ -3,70 +3,78 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import {
   Card,
+  CardDescription,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { FadeIn } from "@/components/fade-in";
-import { deleteEvent } from "@/lib/actions/events";
-import { toast } from "sonner";
-
-interface Event {
-  id: string;
-  name: string;
-  date: string;
-  status: string;
-  qrToken: string;
-  participantCount: number;
-  scoreCount: number;
-}
+import type { QuizRecord } from "@/lib/quiz/server/quizzes";
 
 export function DashboardClient({
-  events: initialEvents,
+  quizzes: initialQuizzes,
 }: {
-  events: Event[];
+  quizzes: QuizRecord[];
 }) {
-  const [events, setEvents] = useState(initialEvents);
+  const [quizzes, setQuizzes] = useState(initialQuizzes);
   const [search, setSearch] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<Event | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<QuizRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const router = useRouter();
 
-  const filtered = events.filter(
-    (e) =>
-      e.name.toLowerCase().includes(search.toLowerCase()) ||
-      e.date.includes(search),
+  const filtered = quizzes.filter((q) =>
+    q.title.toLowerCase().includes(search.toLowerCase()),
   );
 
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
-    const result = await deleteEvent(deleteTarget.id);
-    if (result.error) {
-      toast.error(result.error);
-    } else {
-      setEvents((prev) => prev.filter((e) => e.id !== deleteTarget.id));
-      toast.success(`${deleteTarget.name} deleted`);
-      router.refresh();
+    try {
+      const res = await fetch(`/api/admin/quizzes/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        toast.error(body?.error?.message || "Delete failed");
+      } else {
+        const data = (await res.json()) as { archived?: boolean };
+        if (data.archived) {
+          setQuizzes((prev) =>
+            prev.map((q) =>
+              q.id === deleteTarget.id ? { ...q, status: "archived" } : q,
+            ),
+          );
+          toast.success(`${deleteTarget.title} archived (has existing runs)`);
+        } else {
+          setQuizzes((prev) => prev.filter((q) => q.id !== deleteTarget.id));
+          toast.success(`${deleteTarget.title} deleted`);
+        }
+        router.refresh();
+      }
+    } catch {
+      toast.error("Delete failed");
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
-    setDeleting(false);
-    setDeleteTarget(null);
   }
 
-  if (events.length === 0) {
+  if (quizzes.length === 0) {
     return (
       <FadeIn>
         <div className="text-center py-20 space-y-4">
@@ -86,14 +94,14 @@ export function DashboardClient({
             </svg>
           </div>
           <div>
-            <h2 className="text-lg font-medium">No events yet</h2>
+            <h2 className="text-lg font-medium">No quizzes yet</h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Create your first event to get started.
+              Create your first live MCQ quiz to get started.
             </p>
           </div>
-          <Link href="/admin/event/new">
+          <Link href="/admin/quiz/new">
             <Button className="mt-2 cursor-pointer">
-              Create your first event →
+              Create your first quiz →
             </Button>
           </Link>
         </div>
@@ -105,7 +113,7 @@ export function DashboardClient({
     <div className="space-y-4">
       <FadeIn>
         <Input
-          placeholder="Search events..."
+          placeholder="Search quizzes..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="h-12 md:h-14 text-base md:text-lg rounded-xl shadow-sm focus-visible:ring-primary/30 bg-background/60 backdrop-blur-md"
@@ -114,86 +122,70 @@ export function DashboardClient({
 
       {filtered.length === 0 ? (
         <p className="text-sm text-muted-foreground text-center py-8">
-          No events match &ldquo;{search}&rdquo;
+          No quizzes match &ldquo;{search}&rdquo;
         </p>
       ) : (
         <div className="space-y-3">
-          <AnimatePresence mode="popLayout">
-            {filtered.map((event) => (
+          <AnimatePresence>
+            {filtered.map((quiz) => (
               <motion.div
-                key={event.id}
+                key={quiz.id}
                 layout
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -200, transition: { duration: 0.25 } }}
+                exit={{ opacity: 0, x: -50 }}
                 transition={{ duration: 0.2 }}
               >
-                <Card className="hover:bg-muted/30 transition-all duration-300 group border-transparent hover:border-primary/20 hover:shadow-md hover:-translate-y-0.5 rounded-2xl bg-card/60 backdrop-blur-sm">
-                  <CardHeader className="py-5 md:py-6">
-                    <div className="flex items-center justify-between">
+                <Card className="hover:border-primary/40 hover:shadow-md transition-all">
+                  <CardHeader className="p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-3">
                       <Link
-                        href={`/admin/event/${event.id}`}
-                        className="min-w-0 mr-3 flex-1 cursor-pointer"
+                        href={`/admin/quiz/${quiz.id}`}
+                        className="flex-1 min-w-0 cursor-pointer"
                       >
-                        <div className="flex items-center gap-2">
-                          <CardTitle className="text-lg md:text-xl truncate font-semibold text-foreground/90">
-                            {event.name}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <CardTitle className="text-base md:text-lg">
+                            {quiz.title}
                           </CardTitle>
                           <Badge
                             variant={
-                              event.status === "active"
+                              quiz.status === "published"
                                 ? "default"
                                 : "secondary"
                             }
-                            className="shrink-0 text-[10px]"
+                            className="text-xs capitalize"
                           >
-                            {event.status}
+                            {quiz.status}
                           </Badge>
                         </div>
-                        <CardDescription className="text-sm mt-1 text-muted-foreground/80">
-                          {event.date} · {event.participantCount} participants ·{" "}
-                          {event.scoreCount} scores
+                        <CardDescription className="text-xs md:text-sm mt-1">
+                          {quiz.draftQuestionCount} draft question(s) ·{" "}
+                          {quiz.settings.defaultDurationSec}s default timer ·{" "}
+                          {quiz.settings.rankingMode === "average"
+                            ? "Team Average"
+                            : "Team Sum"}
                         </CardDescription>
                       </Link>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setDeleteTarget(event);
-                          }}
-                          className="w-8 h-8 rounded-md flex items-center justify-center text-muted-foreground/40 hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer md:opacity-0 md:group-hover:opacity-100"
-                          aria-label={`Delete ${event.name}`}
-                        >
-                          <svg
-                            className="w-4 h-4"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth={1.5}
-                            stroke="currentColor"
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Link href={`/admin/quiz/${quiz.id}`}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="cursor-pointer"
                           >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                            />
-                          </svg>
-                        </button>
-                        <Link href={`/admin/event/${event.id}`}>
-                          <svg
-                            className="w-4 h-4 text-muted-foreground"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth={2}
-                            stroke="currentColor"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M8.25 4.5l7.5 7.5-7.5 7.5"
-                            />
-                          </svg>
+                            Manage
+                          </Button>
                         </Link>
+                        {quiz.status !== "archived" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive cursor-pointer"
+                            onClick={() => setDeleteTarget(quiz)}
+                          >
+                            Delete
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </CardHeader>
@@ -204,35 +196,32 @@ export function DashboardClient({
         </div>
       )}
 
-      {/* Delete confirmation dialog */}
       <Dialog
         open={!!deleteTarget}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
       >
-        <DialogContent className="max-w-sm">
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete event?</DialogTitle>
+            <DialogTitle>Delete Quiz?</DialogTitle>
             <DialogDescription>
-              This will permanently delete <strong>{deleteTarget?.name}</strong>{" "}
-              and all its participants, scores, and judge data. This cannot be
-              undone.
+              This will delete &ldquo;{deleteTarget?.title}&rdquo; (or archive
+              it if runs already exist).
             </DialogDescription>
           </DialogHeader>
-          <div className="flex gap-2 pt-2">
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleting}
+            >
+              Cancel
+            </Button>
             <Button
               variant="destructive"
               onClick={handleDelete}
               disabled={deleting}
-              className="flex-1 cursor-pointer"
             >
-              {deleting ? "Deleting..." : "Delete Event"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              className="flex-1 cursor-pointer"
-            >
-              Cancel
+              {deleting ? "Deleting..." : "Confirm"}
             </Button>
           </div>
         </DialogContent>

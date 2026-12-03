@@ -1,56 +1,21 @@
-import { adminDb } from "@/lib/firebase-admin";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { clearSession, getSessionUid } from "@/lib/actions/auth";
 import { redirect } from "next/navigation";
-import { DashboardClient } from "./dashboard-client";
+import { Button } from "@/components/ui/button";
 import { AppHeader } from "@/components/app-header";
+import { clearSession } from "@/lib/actions/auth";
+import { getAdminSession } from "@/lib/quiz/server/auth";
+import { listAdminQuizzes } from "@/lib/quiz/server/quizzes";
+import { DashboardClient } from "./dashboard-client";
 
-async function getAdminEvents() {
-  const uid = await getSessionUid();
-  if (!uid) return [];
-
-  const snapshot = await adminDb
-    .collection("events")
-    .orderBy("createdAt", "desc")
-    .get();
-
-  const events = [];
-  for (const doc of snapshot.docs) {
-    const data = doc.data();
-    const scoresSnap = await adminDb
-      .collection("events")
-      .doc(doc.id)
-      .collection("scores")
-      .get();
-    const participantsSnap = await adminDb
-      .collection("events")
-      .doc(doc.id)
-      .collection("participants")
-      .get();
-
-    events.push({
-      id: doc.id,
-      name: data.name as string,
-      date: data.date as string,
-      status: data.status as string,
-      qrToken: data.qrToken as string,
-      participantCount: participantsSnap.size,
-      scoreCount: scoresSnap.size,
-    });
-  }
-  return events;
-}
+export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  const events = await getAdminEvents();
+  const session = await getAdminSession();
+  if (!session) {
+    redirect("/admin/login");
+  }
+
+  const quizzes = await listAdminQuizzes(session.uid);
 
   async function handleLogout() {
     "use server";
@@ -61,13 +26,13 @@ export default async function DashboardPage() {
   return (
     <div className="min-h-dvh bg-background flex flex-col">
       <AppHeader
-        title="DIT Leaderboard"
+        title="DIT Quiz"
         subtitle="Admin Dashboard"
         rightAction={
           <form action={handleLogout}>
             <button
               type="submit"
-              className="text-sm text-primary font-medium cursor-pointer px-1 py-1 rounded-md hover:bg-primary/5 transition-colors"
+              className="text-sm text-primary font-medium cursor-pointer px-1.5 py-1 rounded-md hover:bg-primary/5 transition-colors"
             >
               Log out
             </button>
@@ -77,15 +42,15 @@ export default async function DashboardPage() {
 
       <div className="flex-1 p-5 max-w-full xl:max-w-7xl mx-auto w-full">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-semibold">Events</h2>
-          <Link href="/admin/event/new">
+          <h2 className="text-lg font-semibold">Quizzes</h2>
+          <Link href="/admin/quiz/new">
             <Button size="sm" className="cursor-pointer">
-              + New Event
+              + New Quiz
             </Button>
           </Link>
         </div>
 
-        <DashboardClient events={events} />
+        <DashboardClient quizzes={quizzes} />
       </div>
     </div>
   );
