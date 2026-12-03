@@ -10,12 +10,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+import type { PacingMode, ScoringMode } from "@/lib/quiz/schemas";
+
 interface QuizRulesDialogProps {
   open: boolean;
   onAcknowledge: () => void;
   defaultDurationSec: number;
   defaultPoints: number;
   rankingMode: "average" | "sum";
+  pacingMode?: PacingMode;
+  scoringMode?: ScoringMode;
 }
 
 export function QuizRulesDialog({
@@ -24,6 +28,8 @@ export function QuizRulesDialog({
   defaultDurationSec,
   defaultPoints,
   rankingMode,
+  pacingMode = "self_paced",
+  scoringMode = "time_weighted",
 }: QuizRulesDialogProps) {
   return (
     <Dialog open={open} onOpenChange={() => {}}>
@@ -36,17 +42,30 @@ export function QuizRulesDialog({
         </DialogHeader>
 
         <ul className="space-y-2.5 text-sm text-muted-foreground list-disc pl-5">
-          <li>
-            All students see the{" "}
-            <strong className="text-foreground">same question at the same time</strong>{" "}
-            controlled by the host.
-          </li>
+          {pacingMode === "self_paced" ? (
+            <li>
+              Questions are{" "}
+              <strong className="text-foreground">
+                shuffled per participant
+              </strong>{" "}
+              and move automatically to the next question as soon as you submit
+              or when time runs out.
+            </li>
+          ) : (
+            <li>
+              All students see the{" "}
+              <strong className="text-foreground">
+                same question at the same time
+              </strong>{" "}
+              controlled by the host.
+            </li>
+          )}
           <li>
             Each question has a{" "}
             <strong className="text-foreground">
-              synchronized server timer
+              maximum time limit of {defaultDurationSec}s
             </strong>{" "}
-            (default {defaultDurationSec}s). Submit before time runs out.
+            (server-enforced). Submit before time runs out.
           </li>
           <li>
             You get{" "}
@@ -54,8 +73,21 @@ export function QuizRulesDialog({
             per question — answers cannot be changed once submitted.
           </li>
           <li>
-            Correct answers earn question points (default {defaultPoints});
-            wrong or unanswered questions score 0.
+            {scoringMode === "time_weighted" ? (
+              <>
+                Correct answers earn{" "}
+                <strong className="text-foreground">
+                  90% for accuracy + up to 10% speed bonus
+                </strong>{" "}
+                based on completion time (default {defaultPoints} max pts); wrong
+                or unanswered questions score 0.
+              </>
+            ) : (
+              <>
+                Correct answers earn question points (default {defaultPoints});
+                wrong or unanswered questions score 0.
+              </>
+            )}
           </li>
           <li>
             Team rankings use{" "}

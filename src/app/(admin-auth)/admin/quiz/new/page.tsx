@@ -8,7 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FadeIn } from "@/components/fade-in";
-import type { RankingMode, ShowCorrectness } from "@/lib/quiz/schemas";
+import type {
+  PacingMode,
+  RankingMode,
+  ScoringMode,
+  ShowCorrectness,
+} from "@/lib/quiz/schemas";
 
 export default function NewQuizPage() {
   const router = useRouter();
@@ -18,6 +23,8 @@ export default function NewQuizPage() {
   const [rankingMode, setRankingMode] = useState<RankingMode>("average");
   const [showCorrectness, setShowCorrectness] =
     useState<ShowCorrectness>("after_end");
+  const [pacingMode, setPacingMode] = useState<PacingMode>("self_paced");
+  const [scoringMode, setScoringMode] = useState<ScoringMode>("time_weighted");
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -34,6 +41,8 @@ export default function NewQuizPage() {
             defaultPoints: Number(defaultPoints),
             rankingMode,
             showCorrectness,
+            pacingMode,
+            scoringMode,
             teamNames: {},
             allowLateJoin: false,
           },
@@ -142,6 +151,38 @@ export default function NewQuizPage() {
                   Only after quiz ends (Recommended)
                 </option>
                 <option value="after_close">After each question closes</option>
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="pacingMode">Question Pacing & Shuffle</Label>
+              <select
+                id="pacingMode"
+                value={pacingMode}
+                onChange={(e) => setPacingMode(e.target.value as PacingMode)}
+                className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+              >
+                <option value="self_paced">
+                  Auto-Advance & Shuffled per Student (Recommended)
+                </option>
+                <option value="host_paced">
+                  Host-Controlled (Same Question for All)
+                </option>
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="scoringMode">Scoring Formula</Label>
+              <select
+                id="scoringMode"
+                value={scoringMode}
+                onChange={(e) => setScoringMode(e.target.value as ScoringMode)}
+                className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+              >
+                <option value="time_weighted">
+                  90% Accuracy + 10% Completion Speed (Recommended)
+                </option>
+                <option value="fixed">100% Fixed Points</option>
               </select>
             </div>
 

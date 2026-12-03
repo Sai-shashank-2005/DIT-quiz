@@ -106,15 +106,12 @@ export function useCountdown(closesAtMs: number | null) {
     };
   }, [closesAtMs, synced, getEstimatedServerNowMs]);
 
-  const remainingSec = !closesAtMs
-    ? 0
-    : tickNow.target === closesAtMs
-      ? tickNow.remaining
-      : 0;
+  const syncedTarget = Boolean(closesAtMs && tickNow.target === closesAtMs);
+  const remainingSec = syncedTarget ? tickNow.remaining : 0;
 
   return {
     remainingSec,
-    expired: closesAtMs !== null && remainingSec <= 0,
+    expired: syncedTarget && remainingSec <= 0,
     clockSynced: synced,
   };
 }

@@ -168,7 +168,10 @@ export default function PersonalResultsPage() {
                         }
                       >
                         {q.isCorrect
-                          ? `+${q.awardedPoints} pts`
+                          ? q.basePoints !== undefined &&
+                            q.timeBonus !== undefined
+                            ? `+${q.awardedPoints} pts (${q.basePoints} + ${q.timeBonus} speed)`
+                            : `+${q.awardedPoints} pts`
                           : q.selectedOptionId
                             ? "0 pts (Wrong)"
                             : "0 pts (Unanswered)"}
@@ -179,6 +182,12 @@ export default function PersonalResultsPage() {
                       Your answer:{" "}
                       <strong>{q.selectedOptionId ?? "None"}</strong> · Correct
                       answer: <strong>{q.correctOptionId}</strong>
+                      {typeof q.responseTimeMs === "number" && (
+                        <span>
+                          {" "}
+                          · Answered in {(q.responseTimeMs / 1000).toFixed(1)}s
+                        </span>
+                      )}
                     </p>
                     {q.explanation && (
                       <p className="text-xs bg-muted/40 p-2 rounded-md">

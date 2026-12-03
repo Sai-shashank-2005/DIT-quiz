@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { ensureAnonymousStudentAuth } from "@/lib/firebase";
-import { TEAM_NUMBERS } from "@/lib/quiz/schemas";
+import { TEAM_NUMBERS, type PacingMode, type ScoringMode } from "@/lib/quiz/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,8 @@ interface StudentJoinFormProps {
   defaultDurationSec: number;
   defaultPoints: number;
   rankingMode: "average" | "sum";
+  pacingMode?: PacingMode;
+  scoringMode?: ScoringMode;
 }
 
 export function StudentJoinForm({
@@ -30,6 +32,8 @@ export function StudentJoinForm({
   defaultDurationSec,
   defaultPoints,
   rankingMode,
+  pacingMode = "self_paced",
+  scoringMode = "time_weighted",
 }: StudentJoinFormProps) {
   const router = useRouter();
   const [displayName, setDisplayName] = useState("");
@@ -184,6 +188,8 @@ export function StudentJoinForm({
         defaultDurationSec={defaultDurationSec}
         defaultPoints={defaultPoints}
         rankingMode={rankingMode}
+        pacingMode={pacingMode}
+        scoringMode={scoringMode}
       />
     </div>
   );

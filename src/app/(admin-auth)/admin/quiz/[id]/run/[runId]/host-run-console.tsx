@@ -12,7 +12,9 @@ import {
   type ControlAction,
   type LeaderboardMode,
   type OptionId,
+  type PacingMode,
   type RunState,
+  type ScoringMode,
 } from "@/lib/quiz/schemas";
 
 interface RunData {
@@ -32,6 +34,8 @@ interface RunData {
   adminJoinUrl: string;
   teamNames: Record<string, string>;
   rankingMode: "average" | "sum";
+  pacingMode?: PacingMode;
+  scoringMode?: ScoringMode;
 }
 
 interface ActiveQuestionData {
@@ -48,6 +52,8 @@ interface RosterStudent {
   status: "active" | "removed";
   publicStudentId: string;
   joinedAt: string;
+  currentStepIndex?: number;
+  completed?: boolean;
 }
 
 interface HostRunConsoleProps {
@@ -197,6 +203,8 @@ export function HostRunConsole({
 
   const activeStudents = students.filter((s) => s.status === "active");
   const hasMoreQuestions = run.questionIndex + 1 < run.questionCount;
+  const isSelfPaced = run.pacingMode === "self_paced";
+  const completedCount = activeStudents.filter((s) => s.completed).length;
 
   return (
     <div className="space-y-6">
@@ -215,14 +223,25 @@ export function HostRunConsole({
                 Board: {run.leaderboardMode}
               </Badge>
               <Badge variant="outline" className="text-xs">
+                {isSelfPaced ? "Self-Paced (Shuffled)" : "Host-Paced"}
+              </Badge>
+              <Badge variant="outline" className="text-xs">
+                {run.scoringMode === "fixed"
+                  ? "Fixed Points"
+                  : "90% Accuracy + 10% Speed"}
+              </Badge>
+              <Badge variant="outline" className="text-xs">
                 {activeStudents.length} active student(s)
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Question{" "}
-              {run.questionIndex >= 0
-                ? `${run.questionIndex + 1} of ${run.questionCount}`
-                : `0 of ${run.questionCount} (Lobby)`}{" "}
+              {isSelfPaced
+                ? `${run.questionCount} shuffled question(s) · ${completedCount} / ${activeStudents.length} completed`
+                : `Question ${
+                    run.questionIndex >= 0
+                      ? `${run.questionIndex + 1} of ${run.questionCount}`
+                      : `0 of ${run.questionCount} (Lobby)`
+                  }`}{" "}
               · Team Mode:{" "}
               {run.rankingMode === "average" ? "Average" : "Sum"}
             </p>
@@ -268,7 +287,9 @@ export function HostRunConsole({
                   >
                     {busyAction === "start"
                       ? "Starting..."
-                      : "Start Quiz & Open Q1"}
+                      : isSelfPaced
+                        ? "Start Self-Paced Quiz"
+                        : "Start Quiz & Open Q1"}
                   </Button>
                   <Button
                     variant="destructive"
@@ -283,15 +304,17 @@ export function HostRunConsole({
 
               {run.state === "question_open" && (
                 <>
-                  <Button
-                    onClick={() => void sendControl("closeQuestion")}
-                    disabled={!!busyAction}
-                    className="cursor-pointer"
-                  >
-                    {busyAction === "closeQuestion"
-                      ? "Closing..."
-                      : "Close Question Now"}
-                  </Button>
+                  {!isSelfPaced && (
+                    <Button
+                      onClick={() => void sendControl("closeQuestion")}
+                      disabled={!!busyAction}
+                      className="cursor-pointer"
+                    >
+                      {busyAction === "closeQuestion"
+                        ? "Closing..."
+                        : "Close Question Now"}
+                    </Button>
+                  )}
                   <Button
                     variant="destructive"
                     onClick={() => void sendControl("end")}
@@ -328,7 +351,27 @@ export function HostRunConsole({
               )}
             </div>
 
-            {run.state === "question_open" && (
+            {run.state === "question_open" && isSelfPaced && (
+              <div className="p-3 rounded-lg bg-muted/50 flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-muted-foreground">
+                    Self-Paced Mode Active
+                  </p>
+                  <p className="text-sm font-medium">
+                    Students receive shuffled questions and auto-advance on
+                    submit or timer expiry.
+                  </p>
+                </div>
+                <div className="text-right shrink-0 ml-4">
+                  <p className="text-xs text-muted-foreground">Completed</p>
+                  <p className="text-xl font-bold tabular-nums">
+                    {completedCount} / {activeStudents.length}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {run.state === "question_open" && !isSelfPaced && (
               <div className="p-3 rounded-lg bg-muted/50 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-muted-foreground">
@@ -478,6 +521,21 @@ export function HostRunConsole({
                         Removed
                       </Badge>
                     )}
+                    {s.status === "active" &&
+                      isSelfPaced &&
+                      run.state !== "lobby" && (
+                        <Badge
+                          variant={s.completed ? "default" : "secondary"}
+                          className="text-xs"
+                        >
+                          {s.completed
+                            ? "Completed"
+                            : `Q ${Math.min(
+                                (s.currentStepIndex ?? 0) + 1,
+                                run.questionCount,
+                              )} / ${run.questionCount}`}
+                        </Badge>
+                      )}
                   </div>
 
                   {s.status === "active" && (

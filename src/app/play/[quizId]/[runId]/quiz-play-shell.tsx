@@ -6,13 +6,14 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   useCurrentQuestion,
   useQuizControl,
+  type SanitizedQuestion,
 } from "@/hooks/use-quiz-control";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { QuestionView } from "@/components/quiz/question-view";
-import type { OptionId } from "@/lib/quiz/schemas";
+import type { OptionId, PacingMode, ScoringMode } from "@/lib/quiz/schemas";
 
 interface MeResponse {
   student: {
@@ -33,6 +34,8 @@ interface MeResponse {
     activeRoundId: string | null;
     leaderboardMode: string;
     showCorrectness: string;
+    pacingMode: PacingMode;
+    scoringMode: ScoringMode;
   };
   receipt: {
     roundId: string;
@@ -40,6 +43,8 @@ interface MeResponse {
     selectedOptionId: OptionId;
     receivedAt: string;
   } | null;
+  selfPacedCompleted?: boolean;
+  selfPacedQuestion?: SanitizedQuestion | null;
 }
 
 export function QuizPlayShell({
@@ -54,6 +59,9 @@ export function QuizPlayShell({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [receipt, setReceipt] = useState<MeResponse["receipt"]>(null);
+  const [selfPacedQuestion, setSelfPacedQuestion] =
+    useState<SanitizedQuestion | null>(null);
+  const [selfPacedCompleted, setSelfPacedCompleted] = useState(false);
 
   const loadMe = useCallback(async () => {
     if (!user) {
@@ -83,6 +91,8 @@ export function QuizPlayShell({
       const data = (await res.json()) as MeResponse;
       setMe(data);
       setReceipt(data.receipt);
+      setSelfPacedQuestion(data.selfPacedQuestion ?? null);
+      setSelfPacedCompleted(Boolean(data.selfPacedCompleted));
       setSessionError(null);
     } catch {
       setSessionError("Could not connect to quiz session.");
@@ -99,21 +109,60 @@ export function QuizPlayShell({
 
   const enrolled = Boolean(me && !sessionError);
   const { view, error: viewError } = useQuizControl(runId, enrolled);
-  const currentState = view?.state ?? (me?.state.state as typeof view extends null ? never : NonNullable<typeof view>["state"]);
-  const { question } = useCurrentQuestion(runId, currentState, enrolled);
+  const currentState =
+    view?.state ??
+    (me?.state.state as
+      | (typeof view extends null ? never : NonNullable<typeof view>["state"])
+      | undefined);
+  const pacingMode: PacingMode =
+    view?.pacingMode ?? me?.state.pacingMode ?? "self_paced";
+  const scoringMode: ScoringMode =
+    view?.scoringMode ?? me?.state.scoringMode ?? "time_weighted";
+  const isSelfPaced = pacingMode === "self_paced";
+
+  const { question: hostPacedQuestion } = useCurrentQuestion(
+    runId,
+    currentState,
+    enrolled && !isSelfPaced,
+  );
 
   const activeRoundId = view?.activeRoundId ?? me?.state.activeRoundId ?? null;
   const currentReceipt =
-    receipt && activeRoundId && receipt.roundId === activeRoundId
+    !isSelfPaced && receipt && activeRoundId && receipt.roundId === activeRoundId
       ? receipt
       : null;
 
-  // When a new round opens, refresh receipt status from /me on reconnect/reload
+  // In host_paced mode, refresh receipt on round changes
   useEffect(() => {
-    if (enrolled && activeRoundId && currentReceipt?.roundId !== activeRoundId) {
+    if (
+      !isSelfPaced &&
+      enrolled &&
+      activeRoundId &&
+      currentReceipt?.roundId !== activeRoundId
+    ) {
       void loadMe();
     }
-  }, [enrolled, activeRoundId, currentReceipt?.roundId, loadMe]);
+  }, [isSelfPaced, enrolled, activeRoundId, currentReceipt?.roundId, loadMe]);
+
+  // In self_paced mode, when quiz starts (lobby -> question_open), fetch initial shuffled question
+  useEffect(() => {
+    if (
+      isSelfPaced &&
+      enrolled &&
+      currentState === "question_open" &&
+      !selfPacedQuestion &&
+      !selfPacedCompleted
+    ) {
+      void loadMe();
+    }
+  }, [
+    isSelfPaced,
+    enrolled,
+    currentState,
+    selfPacedQuestion,
+    selfPacedCompleted,
+    loadMe,
+  ]);
 
   if (authLoading || checkingSession) {
     return (
@@ -149,6 +198,8 @@ export function QuizPlayShell({
   const qIndex = view?.questionIndex ?? me.state.questionIndex;
   const qCount = view?.questionCount ?? me.state.questionCount;
   const leaderboardMode = view?.leaderboardMode ?? me.state.leaderboardMode;
+  const showCorrectness = view?.showCorrectness ?? me.state.showCorrectness;
+  const activeQuestion = isSelfPaced ? selfPacedQuestion : hostPacedQuestion;
 
   return (
     <div className="min-h-dvh bg-background flex flex-col">
@@ -190,26 +241,75 @@ export function QuizPlayShell({
           </Card>
         )}
 
-        {currentState === "question_open" && question && (
-          <QuestionView
-            quizId={quizId}
-            runId={runId}
-            question={question}
-            totalQuestions={qCount}
-            existingReceipt={currentReceipt}
-            onReceipt={(nextReceipt) => setReceipt(nextReceipt)}
-          />
-        )}
+        {currentState === "question_open" &&
+          isSelfPaced &&
+          selfPacedCompleted && (
+            <Card>
+              <CardContent className="py-10 text-center space-y-4">
+                <Badge>All Questions Completed</Badge>
+                <h2 className="text-2xl font-bold">Great job!</h2>
+                <p className="text-sm text-muted-foreground">
+                  You have finished all {qCount} questions.{" "}
+                  {showCorrectness === "after_close"
+                    ? "Your personal breakdown is ready below."
+                    : "Results will unlock once the host ends the quiz."}
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
+                  {showCorrectness === "after_close" && (
+                    <Link href={`/play/${quizId}/${runId}/results`}>
+                      <Button className="w-full sm:w-auto cursor-pointer">
+                        View My Results
+                      </Button>
+                    </Link>
+                  )}
+                  {leaderboardMode !== "hidden" && (
+                    <Link href={`/quiz/${quizId}/leaderboard/${runId}`}>
+                      <Button
+                        variant="outline"
+                        className="w-full sm:w-auto cursor-pointer"
+                      >
+                        View Live Leaderboard
+                      </Button>
+                    </Link>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
-        {currentState === "question_open" && !question && (
-          <Card>
-            <CardContent className="py-10 text-center space-y-2">
-              <p className="text-sm text-muted-foreground">
-                Loading Question {Math.max(1, qIndex + 1)}...
-              </p>
-            </CardContent>
-          </Card>
-        )}
+        {currentState === "question_open" &&
+          !(isSelfPaced && selfPacedCompleted) &&
+          activeQuestion && (
+            <QuestionView
+              quizId={quizId}
+              runId={runId}
+              question={activeQuestion}
+              totalQuestions={qCount}
+              existingReceipt={currentReceipt}
+              onReceipt={(nextReceipt) => setReceipt(nextReceipt)}
+              pacingMode={pacingMode}
+              scoringMode={scoringMode}
+              onSelfPacedAdvance={(nextQ, done) => {
+                setReceipt(null);
+                setSelfPacedQuestion(nextQ);
+                setSelfPacedCompleted(done);
+              }}
+            />
+          )}
+
+        {currentState === "question_open" &&
+          !(isSelfPaced && selfPacedCompleted) &&
+          !activeQuestion && (
+            <Card>
+              <CardContent className="py-10 text-center space-y-2">
+                <p className="text-sm text-muted-foreground">
+                  {isSelfPaced
+                    ? "Loading your next shuffled question..."
+                    : `Loading Question ${Math.max(1, qIndex + 1)}...`}
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
         {currentState === "question_closed" && (
           <Card>

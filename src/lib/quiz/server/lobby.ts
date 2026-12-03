@@ -16,6 +16,10 @@ import {
   generateJoinToken,
   hashJoinToken,
 } from "@/lib/quiz/server/tokens";
+import {
+  getOrAdvanceSelfPacedQuestion,
+  shuffleQuestionIds,
+} from "@/lib/quiz/server/self-paced";
 
 export const MAX_STUDENTS_PER_RUN = 500;
 const LOBBY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
@@ -103,6 +107,8 @@ export async function createQuizRun(
     leaderboardMode: "hidden",
     rankingMode: settings.rankingMode,
     showCorrectness: settings.showCorrectness,
+    pacingMode: settings.pacingMode,
+    scoringMode: settings.scoringMode,
     teamNames: buildDefaultTeamNames(settings.teamNames),
   });
 
@@ -202,6 +208,8 @@ export interface JoinTokenMetadata {
   defaultDurationSec?: number;
   defaultPoints?: number;
   rankingMode?: QuizSettings["rankingMode"];
+  pacingMode?: QuizSettings["pacingMode"];
+  scoringMode?: QuizSettings["scoringMode"];
 }
 
 export async function getJoinMetadataByToken(
@@ -268,6 +276,8 @@ export async function getJoinMetadataByToken(
     defaultDurationSec: settings.defaultDurationSec,
     defaultPoints: settings.defaultPoints,
     rankingMode: settings.rankingMode,
+    pacingMode: settings.pacingMode,
+    scoringMode: settings.scoringMode,
   };
 }
 
@@ -348,6 +358,20 @@ export async function joinQuizWithToken(
       );
     }
 
+    const settings = quizSettingsSchema.parse(runData.settingsSnapshot ?? {});
+    let questionOrder: string[] | undefined;
+    if (settings.pacingMode === "self_paced") {
+      const versionRef = adminDb
+        .collection("quizzes")
+        .doc(quizId)
+        .collection("versions")
+        .doc(runData.versionId as string);
+      const versionSnap = await tx.get(versionRef);
+      const orderedIds =
+        (versionSnap.data()?.orderedQuestionIds as string[]) ?? [];
+      questionOrder = shuffleQuestionIds(orderedIds);
+    }
+
     const now = Timestamp.now();
     const publicStudentId = nanoid(10);
 
@@ -358,6 +382,15 @@ export async function joinQuizWithToken(
       status: "active",
       publicStudentId,
       acknowledgedRules: true,
+      ...(questionOrder
+        ? {
+            questionOrder,
+            currentStepIndex: 0,
+            currentStepOpensAt: null,
+            currentStepClosesAt: null,
+            completedAt: null,
+          }
+        : {}),
     });
 
     tx.set(statsRef, {
@@ -411,6 +444,9 @@ export async function getRunRoster(
       status: s.status as "active" | "removed",
       publicStudentId: s.publicStudentId as string,
       joinedAt: serializeTimestamp(s.joinedAt),
+      currentStepIndex:
+        typeof s.currentStepIndex === "number" ? s.currentStepIndex : 0,
+      completed: Boolean(s.completedAt),
     };
   });
 
@@ -504,6 +540,12 @@ export async function getStudentMe(quizId: string, runId: string, uid: string) {
   const student = studentSnap.data()!;
   const view = viewSnap.data()!;
   const activeRoundId = (view.activeRoundId as string | null) ?? null;
+  const pacingMode =
+    view.pacingMode === "host_paced" || (!view.pacingMode && activeRoundId)
+      ? "host_paced"
+      : "self_paced";
+  const scoringMode =
+    view.scoringMode === "fixed" ? "fixed" : "time_weighted";
 
   let receipt: {
     roundId: string;
@@ -512,7 +554,7 @@ export async function getStudentMe(quizId: string, runId: string, uid: string) {
     receivedAt: string;
   } | null = null;
 
-  if (activeRoundId) {
+  if (pacingMode === "host_paced" && activeRoundId) {
     const answerSnap = await runRef
       .collection("rounds")
       .doc(activeRoundId)
@@ -528,6 +570,14 @@ export async function getStudentMe(quizId: string, runId: string, uid: string) {
         receivedAt: serializeTimestamp(a.receivedAt),
       };
     }
+  }
+
+  let selfPacedCompleted = Boolean(student.completedAt);
+  let selfPacedQuestion = null;
+  if (pacingMode === "self_paced" && view.state === "question_open") {
+    const sp = await getOrAdvanceSelfPacedQuestion(quizId, runId, uid);
+    selfPacedCompleted = sp.completed;
+    selfPacedQuestion = sp.question;
   }
 
   return {
@@ -554,7 +604,11 @@ export async function getStudentMe(quizId: string, runId: string, uid: string) {
       activeRoundId,
       leaderboardMode: view.leaderboardMode as string,
       showCorrectness: view.showCorrectness as string,
+      pacingMode,
+      scoringMode,
     },
     receipt,
+    selfPacedCompleted,
+    selfPacedQuestion,
   };
 }

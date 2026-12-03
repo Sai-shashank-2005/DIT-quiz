@@ -22,6 +22,12 @@ export type RankingMode = z.infer<typeof rankingModeSchema>;
 export const showCorrectnessSchema = z.enum(["after_close", "after_end"]);
 export type ShowCorrectness = z.infer<typeof showCorrectnessSchema>;
 
+export const pacingModeSchema = z.enum(["self_paced", "host_paced"]);
+export type PacingMode = z.infer<typeof pacingModeSchema>;
+
+export const scoringModeSchema = z.enum(["time_weighted", "fixed"]);
+export type ScoringMode = z.infer<typeof scoringModeSchema>;
+
 export const runStateSchema = z.enum([
   "lobby",
   "question_open",
@@ -74,6 +80,8 @@ export const quizSettingsSchema = z.object({
   rankingMode: rankingModeSchema.default("average"),
   teamNames: teamNamesSchema,
   showCorrectness: showCorrectnessSchema.default("after_end"),
+  pacingMode: pacingModeSchema.default("self_paced"),
+  scoringMode: scoringModeSchema.default("time_weighted"),
   allowLateJoin: z.literal(false).default(false),
 });
 export type QuizSettings = z.infer<typeof quizSettingsSchema>;
@@ -192,6 +200,10 @@ export const submitAnswerRequestSchema = z.object({
   roundId: z.string().trim().min(1).max(128),
   selectedOptionId: optionIdSchema,
   requestId: z.string().uuid(),
+});
+
+export const advanceQuestionRequestSchema = z.object({
+  roundId: z.string().trim().min(1).max(128),
 });
 
 export const adminSessionRequestSchema = z.object({

@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useCountdown } from "@/hooks/use-server-clock";
 import type { SanitizedQuestion } from "@/hooks/use-quiz-control";
-import type { OptionId } from "@/lib/quiz/schemas";
+import type { OptionId, PacingMode, ScoringMode } from "@/lib/quiz/schemas";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +25,12 @@ interface QuestionViewProps {
   totalQuestions: number;
   existingReceipt: ReceiptState | null;
   onReceipt: (receipt: ReceiptState) => void;
+  pacingMode?: PacingMode;
+  scoringMode?: ScoringMode;
+  onSelfPacedAdvance?: (
+    nextQuestion: SanitizedQuestion | null,
+    completed: boolean,
+  ) => void;
 }
 
 export function QuestionView({
@@ -34,6 +40,9 @@ export function QuestionView({
   totalQuestions,
   existingReceipt,
   onReceipt,
+  pacingMode = "host_paced",
+  scoringMode = "time_weighted",
+  onSelfPacedAdvance,
 }: QuestionViewProps) {
   const { getIdToken } = useAuth();
   const { remainingSec, expired } = useCountdown(question.closesAtMs);
@@ -41,17 +50,21 @@ export function QuestionView({
     existingReceipt?.selectedOptionId ?? null,
   );
   const [submitting, setSubmitting] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
   const [error, setError] = useState("");
   const requestIdRef = useRef<{ key: string; id: string } | null>(null);
+  const advancingRoundRef = useRef<string | null>(null);
 
   useEffect(() => {
     setSelected(existingReceipt?.selectedOptionId ?? null);
     setError("");
+    setAdvancing(false);
     requestIdRef.current = null;
   }, [question.roundId, existingReceipt?.selectedOptionId]);
 
+  const isSelfPaced = pacingMode === "self_paced";
   const submitted = Boolean(existingReceipt);
-  const locked = submitted || expired || submitting;
+  const locked = submitted || expired || submitting || advancing;
 
   const timerAnnouncement =
     remainingSec === 10
@@ -61,6 +74,80 @@ export function QuestionView({
         : remainingSec === 0
           ? "Time is up"
           : "";
+
+  const advanceOnExpiry = useCallback(
+    async (roundId: string) => {
+      if (advancingRoundRef.current === roundId) return;
+      advancingRoundRef.current = roundId;
+      setAdvancing(true);
+
+      try {
+        const idToken = await getIdToken();
+        const res = await fetch(`/api/quiz/${quizId}/${runId}/advance`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ roundId }),
+        });
+
+        const data = (await res.json()) as {
+          question?: SanitizedQuestion | null;
+          completed?: boolean;
+          error?: { code?: string; message?: string };
+        };
+
+        if (!res.ok) {
+          // If client clock ran slightly ahead of server, allow retry shortly
+          if (res.status === 409) {
+            setTimeout(() => {
+              if (advancingRoundRef.current === roundId) {
+                advancingRoundRef.current = null;
+                setAdvancing(false);
+              }
+            }, 600);
+            return;
+          }
+          throw new Error(data.error?.message || "Could not advance question");
+        }
+
+        toast.info(
+          data.completed
+            ? "Time's up! All questions finished."
+            : "Time's up! Moving to next question...",
+        );
+        onSelfPacedAdvance?.(data.question ?? null, Boolean(data.completed));
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Could not load next question";
+        setError(msg);
+        advancingRoundRef.current = null;
+      } finally {
+        setAdvancing(false);
+      }
+    },
+    [getIdToken, onSelfPacedAdvance, quizId, runId],
+  );
+
+  useEffect(() => {
+    if (
+      isSelfPaced &&
+      expired &&
+      !submitted &&
+      !submitting &&
+      advancingRoundRef.current !== question.roundId
+    ) {
+      void advanceOnExpiry(question.roundId);
+    }
+  }, [
+    advanceOnExpiry,
+    expired,
+    isSelfPaced,
+    question.roundId,
+    submitted,
+    submitting,
+  ]);
 
   function getStableRequestId(opt: OptionId): string {
     const key = `${question.roundId}:${opt}`;
@@ -99,11 +186,30 @@ export function QuestionView({
         receiptId?: string;
         receivedAt?: string;
         selectedOptionId?: OptionId;
-        error?: { message?: string };
+        nextQuestion?: SanitizedQuestion | null;
+        completed?: boolean;
+        error?: { code?: string; message?: string };
       };
 
       if (!res.ok || !data.accepted) {
+        if (isSelfPaced && data.error?.code === "DEADLINE_PASSED") {
+          void advanceOnExpiry(question.roundId);
+          return;
+        }
         throw new Error(data.error?.message || "Answer submission rejected");
+      }
+
+      if (isSelfPaced) {
+        toast.success(
+          data.completed
+            ? "Final answer submitted!"
+            : "Submitted! Moving to next question...",
+        );
+        onSelfPacedAdvance?.(
+          data.nextQuestion ?? null,
+          Boolean(data.completed),
+        );
+        return;
       }
 
       const nextReceipt: ReceiptState = {
@@ -213,21 +319,33 @@ export function QuestionView({
           </div>
         ) : expired ? (
           <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/5 text-destructive text-sm font-medium text-center">
-            Time up — waiting for host to close or advance.
+            {isSelfPaced
+              ? "Time up — loading next question..."
+              : "Time up — waiting for host to close or advance."}
           </div>
         ) : (
-          <Button
-            type="button"
-            onClick={() => void handleSubmit()}
-            disabled={!selected || locked}
-            className="w-full h-12 text-base cursor-pointer"
-          >
-            {submitting
-              ? "Submitting..."
-              : selected
-                ? `Lock In Option ${selected}`
-                : "Select an Option"}
-          </Button>
+          <div className="space-y-2">
+            <Button
+              type="button"
+              onClick={() => void handleSubmit()}
+              disabled={!selected || locked}
+              className="w-full h-12 text-base cursor-pointer"
+            >
+              {submitting
+                ? "Submitting..."
+                : selected
+                  ? isSelfPaced
+                    ? `Submit Option ${selected} & Next`
+                    : `Lock In Option ${selected}`
+                  : "Select an Option"}
+            </Button>
+            {scoringMode === "time_weighted" && (
+              <p className="text-[11px] text-center text-muted-foreground">
+                90% for correct answer + up to 10% speed bonus for faster
+                completion
+              </p>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

@@ -72,6 +72,20 @@ export async function controlQuizRun(
     const versionId = runData.versionId as string;
     const currentLeaderboardMode =
       (runData.leaderboardMode as LeaderboardMode) ?? "hidden";
+    const settings = quizSettingsSchema.parse(
+      runData.settingsSnapshot ?? quizData.settings ?? {},
+    );
+    const isSelfPaced = settings.pacingMode === "self_paced";
+
+    if (
+      isSelfPaced &&
+      (input.action === "closeQuestion" || input.action === "nextQuestion")
+    ) {
+      throw new AppError(
+        "CONFLICT",
+        "Self-paced quizzes advance automatically per student.",
+      );
+    }
 
     const check = validateRunTransition({
       currentState,
@@ -97,7 +111,10 @@ export async function controlQuizRun(
     // Perform all reads before writes
     let versionSnap: FirebaseFirestore.DocumentSnapshot | null = null;
     let activeRoundSnap: FirebaseFirestore.DocumentSnapshot | null = null;
-    if (input.action === "start" || input.action === "nextQuestion") {
+    if (
+      !isSelfPaced &&
+      (input.action === "start" || input.action === "nextQuestion")
+    ) {
       versionSnap = await tx.get(versionRef);
     }
     if (
@@ -111,7 +128,10 @@ export async function controlQuizRun(
 
     const targetIndex = check.nextQuestionIndex ?? questionIndex;
     let nextQuestionSnap: FirebaseFirestore.DocumentSnapshot | null = null;
-    if (input.action === "start" || input.action === "nextQuestion") {
+    if (
+      !isSelfPaced &&
+      (input.action === "start" || input.action === "nextQuestion")
+    ) {
       const orderedIds =
         (versionSnap?.data()?.orderedQuestionIds as string[]) ?? [];
       const qId = orderedIds[targetIndex];
@@ -143,7 +163,22 @@ export async function controlQuizRun(
       questionIndex: targetIndex,
     };
 
-    if (input.action === "start" || input.action === "nextQuestion") {
+    if (input.action === "start" && isSelfPaced) {
+      runUpdates.rosterLocked = true;
+      runUpdates.startedAt = now;
+      runUpdates.activeRoundId = null;
+      runUpdates.opensAt = null;
+      runUpdates.closesAt = null;
+      nextActiveRoundId = null;
+      nextOpensAt = null;
+      nextClosesAt = null;
+      const activeTokenHash = runData.activeTokenHash as string | undefined;
+      if (activeTokenHash) {
+        tx.update(adminDb.collection("quizJoinTokens").doc(activeTokenHash), {
+          revokedAt: now,
+        });
+      }
+    } else if (input.action === "start" || input.action === "nextQuestion") {
       const qData = nextQuestionSnap!.data()!;
       const durationSec = (qData.durationSec as number) ?? 30;
       const opensAt = now;
@@ -259,9 +294,6 @@ export async function controlQuizRun(
 
     tx.update(runRef, runUpdates);
 
-    const settings = quizSettingsSchema.parse(
-      runData.settingsSnapshot ?? quizData.settings ?? {},
-    );
     tx.set(
       viewRef,
       {
@@ -277,6 +309,8 @@ export async function controlQuizRun(
         leaderboardMode: nextLeaderboardMode,
         rankingMode: settings.rankingMode,
         showCorrectness: settings.showCorrectness,
+        pacingMode: settings.pacingMode,
+        scoringMode: settings.scoringMode,
         teamNames: buildDefaultTeamNames(settings.teamNames),
       },
       { merge: true },
@@ -360,6 +394,10 @@ export async function getHostRunDetails(
   const orderedIds =
     (versionSnap.data()?.orderedQuestionIds as string[]) ?? [];
 
+  const settings = quizSettingsSchema.parse(
+    run.settingsSnapshot ?? quizData.settings ?? {},
+  );
+
   const qIndex = (run.questionIndex as number) ?? -1;
   let activeQuestion: {
     prompt: string;
@@ -368,7 +406,11 @@ export async function getHostRunDetails(
     points: number;
   } | null = null;
 
-  if (qIndex >= 0 && orderedIds[qIndex]) {
+  if (
+    settings.pacingMode === "host_paced" &&
+    qIndex >= 0 &&
+    orderedIds[qIndex]
+  ) {
     const qSnap = await quizRef
       .collection("versions")
       .doc(versionId)
@@ -397,10 +439,6 @@ export async function getHostRunDetails(
     submissionCount = ansSnap.data().count;
   }
 
-  const settings = quizSettingsSchema.parse(
-    run.settingsSnapshot ?? quizData.settings ?? {},
-  );
-
   return {
     quizTitle: quizData.title as string,
     run: {
@@ -423,6 +461,8 @@ export async function getHostRunDetails(
       createdAt: serializeTimestamp(run.createdAt),
       teamNames: buildDefaultTeamNames(settings.teamNames),
       rankingMode: settings.rankingMode,
+      pacingMode: settings.pacingMode,
+      scoringMode: settings.scoringMode,
     },
     activeQuestion,
     submissionCount,

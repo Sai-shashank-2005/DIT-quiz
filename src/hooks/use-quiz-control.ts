@@ -3,7 +3,13 @@
 import { useEffect, useState } from "react";
 import { doc, onSnapshot, Timestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import type { LeaderboardMode, OptionId, RunState } from "@/lib/quiz/schemas";
+import type {
+  LeaderboardMode,
+  OptionId,
+  PacingMode,
+  RunState,
+  ScoringMode,
+} from "@/lib/quiz/schemas";
 
 export interface QuizViewState {
   quizId: string;
@@ -17,6 +23,8 @@ export interface QuizViewState {
   activeRoundId: string | null;
   leaderboardMode: LeaderboardMode;
   showCorrectness: "after_close" | "after_end";
+  pacingMode: PacingMode;
+  scoringMode: ScoringMode;
   teamNames: Record<string, string>;
 }
 
@@ -68,6 +76,12 @@ export function useQuizControl(runId: string, enabled: boolean) {
           leaderboardMode: (d.leaderboardMode as LeaderboardMode) ?? "hidden",
           showCorrectness:
             (d.showCorrectness as "after_close" | "after_end") ?? "after_end",
+          pacingMode:
+            d.pacingMode === "host_paced" || (!d.pacingMode && d.activeRoundId)
+              ? "host_paced"
+              : "self_paced",
+          scoringMode:
+            d.scoringMode === "fixed" ? "fixed" : "time_weighted",
           teamNames: (d.teamNames as Record<string, string>) ?? {},
         });
         setError(null);

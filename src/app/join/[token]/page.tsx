@@ -39,6 +39,8 @@ export default async function JoinQuizPage({
       defaultDurationSec={meta.defaultDurationSec ?? 30}
       defaultPoints={meta.defaultPoints ?? 100}
       rankingMode={meta.rankingMode ?? "average"}
+      pacingMode={meta.pacingMode ?? "self_paced"}
+      scoringMode={meta.scoringMode ?? "time_weighted"}
     />
   );
 }

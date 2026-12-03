@@ -16,6 +16,9 @@ export interface StudentQuestionBreakdown {
   correctOptionId: OptionId;
   isCorrect: boolean;
   awardedPoints: number;
+  basePoints?: number;
+  timeBonus?: number;
+  responseTimeMs?: number | null;
   maxPoints: number;
   explanation: string | null;
 }
@@ -48,10 +51,23 @@ export async function getStudentOwnResults(
   );
 
   const allowAfterClose = settings.showCorrectness === "after_close";
+  const selfPacedStudentDone =
+    settings.pacingMode === "self_paced" &&
+    Boolean(studentSnap.data()!.completedAt);
   if (state !== "ended" && !allowAfterClose) {
     throw new AppError(
       "QUIZ_CLOSED",
       "Results will be available after the host ends the quiz.",
+    );
+  }
+  if (
+    state !== "ended" &&
+    settings.pacingMode === "self_paced" &&
+    !selfPacedStudentDone
+  ) {
+    throw new AppError(
+      "QUIZ_CLOSED",
+      "Complete all questions to view your results.",
     );
   }
 
@@ -69,13 +85,15 @@ export async function getStudentOwnResults(
   const orderedIds =
     (versionSnap.data()?.orderedQuestionIds as string[]) ?? [];
 
-  // Only expose rounds that are closed (or all rounds when run has ended)
+  // Only expose rounds that are closed (or all rounds when run has ended or self-paced student completed)
+  const showAllRounds =
+    state === "ended" || (allowAfterClose && selfPacedStudentDone);
   const visibleRounds = roundsSnap.docs.filter((r) => {
     const rd = r.data();
-    return state === "ended" || rd.status === "closed";
+    return showAllRounds || rd.status === "closed";
   });
 
-  if (state !== "ended" && visibleRounds.length === 0) {
+  if (!showAllRounds && visibleRounds.length === 0) {
     throw new AppError(
       "QUIZ_CLOSED",
       "No closed rounds yet to display results.",
@@ -112,12 +130,24 @@ export async function getStudentOwnResults(
     const roundExistsAndVisible = visibleRounds.some(
       (r) => (r.data().index as number) === idx,
     );
-    if (!roundExistsAndVisible && state !== "ended") continue;
+    if (!roundExistsAndVisible && !showAllRounds) continue;
 
     const ans = answerByRoundIndex.get(idx);
     const selectedOptionId = ans ? (ans.selectedOptionId as OptionId) : null;
     const isCorrect = ans ? ans.isCorrect === true : false;
     const awardedPoints = ans ? (ans.awardedPoints as number) ?? 0 : 0;
+    const basePoints =
+      ans && typeof ans.basePoints === "number"
+        ? (ans.basePoints as number)
+        : undefined;
+    const timeBonus =
+      ans && typeof ans.timeBonus === "number"
+        ? (ans.timeBonus as number)
+        : undefined;
+    const responseTimeMs =
+      ans && typeof ans.responseTimeMs === "number"
+        ? (ans.responseTimeMs as number)
+        : null;
 
     if (ans) {
       answeredCount++;
@@ -133,13 +163,15 @@ export async function getStudentOwnResults(
       correctOptionId: q.correctOptionId as OptionId,
       isCorrect,
       awardedPoints,
+      basePoints,
+      timeBonus,
+      responseTimeMs,
       maxPoints: (q.points as number) ?? 100,
       explanation: (q.explanation as string | null) ?? null,
     });
   }
 
-  const totalQuestions =
-    state === "ended" ? orderedIds.length : visibleRounds.length;
+  const totalQuestions = showAllRounds ? orderedIds.length : visibleRounds.length;
   const unansweredCount = Math.max(0, totalQuestions - answeredCount);
 
   // Compute student's own rank only if leaderboard is visible or quiz ended with revealed board
