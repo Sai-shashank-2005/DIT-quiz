@@ -87,27 +87,44 @@ export async function requireOwnedQuiz(
 }
 
 export async function listAdminQuizzes(ownerUid: string): Promise<QuizRecord[]> {
+  // Query only by ownerUid and sort in memory so fresh Firestore databases
+  // do not fail with FAILED_PRECONDITION before composite indexes finish building.
   const snap = await adminDb
     .collection("quizzes")
     .where("ownerUid", "==", ownerUid)
-    .orderBy("createdAt", "desc")
     .get();
 
-  return snap.docs.map((doc) => {
-    const d = doc.data();
-    return {
-      id: doc.id,
-      title: d.title as string,
-      ownerUid: d.ownerUid as string,
-      status: d.status as QuizStatus,
-      revision: (d.revision as number) ?? 0,
-      currentVersionId: (d.currentVersionId as string | null) ?? null,
-      draftQuestionCount: (d.draftQuestionCount as number) ?? 0,
-      settings: quizSettingsSchema.parse(d.settings ?? {}),
-      createdAt: serializeTimestamp(d.createdAt),
-      updatedAt: serializeTimestamp(d.updatedAt),
-    };
-  });
+  return snap.docs
+    .map((doc) => {
+      const d = doc.data();
+      const createdAt = serializeTimestamp(d.createdAt);
+      const createdAtMs =
+        d.createdAt instanceof Timestamp
+          ? d.createdAt.toMillis()
+          : Date.parse(createdAt) || 0;
+      return {
+        createdAtMs,
+        record: {
+          id: doc.id,
+          title: d.title as string,
+          ownerUid: d.ownerUid as string,
+          status: d.status as QuizStatus,
+          revision: (d.revision as number) ?? 0,
+          currentVersionId: (d.currentVersionId as string | null) ?? null,
+          draftQuestionCount: (d.draftQuestionCount as number) ?? 0,
+          settings: quizSettingsSchema.parse(d.settings ?? {}),
+          createdAt,
+          updatedAt: serializeTimestamp(d.updatedAt),
+        },
+      };
+    })
+    .sort((a, b) => {
+      if (b.createdAtMs !== a.createdAtMs) {
+        return b.createdAtMs - a.createdAtMs;
+      }
+      return b.record.id.localeCompare(a.record.id);
+    })
+    .map((item) => item.record);
 }
 
 export async function getAdminQuizDetail(quizId: string, ownerUid: string) {
