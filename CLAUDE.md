@@ -3,7 +3,7 @@
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **LeaderBoard** (2638 symbols, 4821 relationships, 48 execution flows).
+This project is indexed by GitNexus as **LeaderBoard** (4181 symbols, 9874 relationships, 159 execution flows).
 
 > Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 
@@ -43,13 +43,15 @@ This project is indexed by GitNexus as **LeaderBoard** (2638 symbols, 4821 relat
 | Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
 | Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
 | Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
-| Work in the Ui area (24 symbols) | `.claude/skills/gitnexus-area-ui/SKILL.md` |
-| Work in the [participantId] area (23 symbols) | `.claude/skills/gitnexus-area-participantid/SKILL.md` |
-| Work in the [id] area (18 symbols) | `.claude/skills/gitnexus-area-id/SKILL.md` |
-| Work in the Actions area (17 symbols) | `.claude/skills/gitnexus-area-actions/SKILL.md` |
-| Work in the App area (14 symbols) | `.claude/skills/gitnexus-area-app/SKILL.md` |
-| Work in the Components area (11 symbols) | `.claude/skills/gitnexus-area-components/SKILL.md` |
-| Work in the Reactbits area (7 symbols) | `.claude/skills/gitnexus-area-reactbits/SKILL.md` |
-| Work in the E2e area (5 symbols) | `.claude/skills/gitnexus-area-e2e/SKILL.md` |
+| Work in the Server area (66 symbols) | `.claude/skills/gitnexus-area-server/SKILL.md` |
+| Work in the Ui area (61 symbols) | `.claude/skills/gitnexus-area-ui/SKILL.md` |
+| Work in the Hooks area (20 symbols) | `.claude/skills/gitnexus-area-hooks/SKILL.md` |
+| Work in the Quiz area (18 symbols) | `.claude/skills/gitnexus-area-quiz/SKILL.md` |
+| Work in the Reactbits area (14 symbols) | `.claude/skills/gitnexus-area-reactbits/SKILL.md` |
+| Work in the App area (7 symbols) | `.claude/skills/gitnexus-area-app/SKILL.md` |
+| Work in the Actions area (6 symbols) | `.claude/skills/gitnexus-area-actions/SKILL.md` |
+| Work in the Leaderboard area (6 symbols) | `.claude/skills/gitnexus-area-leaderboard/SKILL.md` |
+| Work in the [runId] area (5 symbols) | `.claude/skills/gitnexus-area-runid/SKILL.md` |
+| Work in the Dashboard area (3 symbols) | `.claude/skills/gitnexus-area-dashboard/SKILL.md` |
 
 <!-- gitnexus:end -->

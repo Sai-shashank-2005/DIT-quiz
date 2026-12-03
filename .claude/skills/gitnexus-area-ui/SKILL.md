@@ -1,82 +1,86 @@
 ---
 name: gitnexus-area-ui
-description: "Skill for the Ui area of LeaderBoard. 24 symbols across 8 files."
+description: "Skill for the Ui area of LeaderBoard. 61 symbols across 30 files."
 ---
 
 # Ui
 
-24 symbols | 8 files | Cohesion: 55%
+61 symbols | 30 files | Cohesion: 77%
 
 ## When to Use
 
 - Working with code in `src/`
-- Understanding how cn, DashboardClient, DashboardPage work
+- Understanding how DashboardClient, DashboardPage, QuizWorkspace work
 - Modifying ui-related functionality
 
 ## Key Files
 
 | File | Symbols |
 |------|---------|
-| `src/components/ui/card.tsx` | CardAction, CardContent, CardFooter, Card, CardDescription (+2) |
+| `src/components/ui/dialog.tsx` | Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader (+3) |
+| `src/components/ui/card.tsx` | Card, CardContent, CardHeader, CardTitle, CardAction (+2) |
 | `src/components/ui/sheet.tsx` | SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetOverlay (+2) |
-| `src/components/ui/dialog.tsx` | DialogContent, DialogOverlay, DialogPortal, DialogDescription |
-| `src/app/(admin-auth)/admin/dashboard/page.tsx` | DashboardPage, getAdminEvents |
-| `src/components/ui/separator.tsx` | Separator |
-| `src/lib/utils.ts` | cn |
+| `src/components/admin/question-manager.tsx` | QuestionManager, move, remove, updateAt, updateOption |
+| `src/app/(admin-auth)/admin/quiz/[id]/quiz-workspace.tsx` | QuizWorkspace, handlePublish, refreshDetail |
+| `src/components/admin/question-import.tsx` | QuestionImportDialog, handleCommit, resetState |
+| `src/components/quiz/question-view.tsx` | QuestionView, getStableRequestId, handleSubmit |
+| `src/hooks/use-auth.ts` | useAuth, unsubscribe |
+| `src/hooks/use-server-clock.ts` | useCountdown, useServerClock |
 | `src/app/(admin-auth)/admin/dashboard/dashboard-client.tsx` | DashboardClient |
-| `src/components/ui/badge.tsx` | Badge |
 
 ## Entry Points
 
 Start here when exploring this area:
 
-- **`cn`** (Function) — `src/lib/utils.ts:3`
-- **`DashboardClient`** (Function) — `src/app/(admin-auth)/admin/dashboard/dashboard-client.tsx:36`
-- **`DashboardPage`** (Function) — `src/app/(admin-auth)/admin/dashboard/page.tsx:51`
+- **`DashboardClient`** (Function) — `src/app/(admin-auth)/admin/dashboard/dashboard-client.tsx:26`
+- **`DashboardPage`** (Function) — `src/app/(admin-auth)/admin/dashboard/page.tsx:11`
+- **`QuizWorkspace`** (Function) — `src/app/(admin-auth)/admin/quiz/[id]/quiz-workspace.tsx:38`
+- **`handlePublish`** (Function) — `src/app/(admin-auth)/admin/quiz/[id]/quiz-workspace.tsx:70`
+- **`refreshDetail`** (Function) — `src/app/(admin-auth)/admin/quiz/[id]/quiz-workspace.tsx:53`
 
 ## Key Symbols
 
 | Symbol | Type | File | Line |
 |--------|------|------|------|
-| `cn` | Function | `src/lib/utils.ts` | 3 |
-| `DashboardClient` | Function | `src/app/(admin-auth)/admin/dashboard/dashboard-client.tsx` | 36 |
-| `DashboardPage` | Function | `src/app/(admin-auth)/admin/dashboard/page.tsx` | 51 |
-| `CardAction` | Function | `src/components/ui/card.tsx` | 58 |
-| `CardContent` | Function | `src/components/ui/card.tsx` | 71 |
-| `CardFooter` | Function | `src/components/ui/card.tsx` | 81 |
-| `DialogContent` | Function | `src/components/ui/dialog.tsx` | 41 |
-| `DialogOverlay` | Function | `src/components/ui/dialog.tsx` | 25 |
-| `DialogPortal` | Function | `src/components/ui/dialog.tsx` | 17 |
-| `Separator` | Function | `src/components/ui/separator.tsx` | 6 |
-| `SheetContent` | Function | `src/components/ui/sheet.tsx` | 38 |
-| `SheetDescription` | Function | `src/components/ui/sheet.tsx` | 114 |
-| `SheetFooter` | Function | `src/components/ui/sheet.tsx` | 91 |
-| `SheetHeader` | Function | `src/components/ui/sheet.tsx` | 81 |
-| `SheetOverlay` | Function | `src/components/ui/sheet.tsx` | 25 |
-| `SheetPortal` | Function | `src/components/ui/sheet.tsx` | 21 |
-| `SheetTitle` | Function | `src/components/ui/sheet.tsx` | 101 |
-| `getAdminEvents` | Function | `src/app/(admin-auth)/admin/dashboard/page.tsx` | 15 |
-| `Badge` | Function | `src/components/ui/badge.tsx` | 29 |
-| `Card` | Function | `src/components/ui/card.tsx` | 4 |
+| `DashboardClient` | Function | `src/app/(admin-auth)/admin/dashboard/dashboard-client.tsx` | 26 |
+| `DashboardPage` | Function | `src/app/(admin-auth)/admin/dashboard/page.tsx` | 11 |
+| `QuizWorkspace` | Function | `src/app/(admin-auth)/admin/quiz/[id]/quiz-workspace.tsx` | 38 |
+| `handlePublish` | Function | `src/app/(admin-auth)/admin/quiz/[id]/quiz-workspace.tsx` | 70 |
+| `refreshDetail` | Function | `src/app/(admin-auth)/admin/quiz/[id]/quiz-workspace.tsx` | 53 |
+| `HostRunConsole` | Function | `src/app/(admin-auth)/admin/quiz/[id]/run/[runId]/host-run-console.tsx` | 62 |
+| `NewQuizPage` | Function | `src/app/(admin-auth)/admin/quiz/new/page.tsx` | 12 |
+| `AdminLoginPage` | Function | `src/app/admin/login/page.tsx` | 15 |
+| `JoinQuizPage` | Function | `src/app/join/[token]/page.tsx` | 7 |
+| `PlayQuizPage` | Function | `src/app/play/[quizId]/[runId]/page.tsx` | 4 |
+| `QuizPlayShell` | Function | `src/app/play/[quizId]/[runId]/quiz-play-shell.tsx` | 44 |
+| `PersonalResultsPage` | Function | `src/app/play/[quizId]/[runId]/results/page.tsx` | 27 |
+| `QuestionImportDialog` | Function | `src/components/admin/question-import.tsx` | 37 |
+| `handleCommit` | Function | `src/components/admin/question-import.tsx` | 113 |
+| `resetState` | Function | `src/components/admin/question-import.tsx` | 53 |
+| `QuestionManager` | Function | `src/components/admin/question-manager.tsx` | 45 |
+| `move` | Function | `src/components/admin/question-manager.tsx` | 78 |
+| `remove` | Function | `src/components/admin/question-manager.tsx` | 90 |
+| `updateAt` | Function | `src/components/admin/question-manager.tsx` | 58 |
+| `updateOption` | Function | `src/components/admin/question-manager.tsx` | 65 |
 
 ## Execution Flows
 
 | Flow | Type | Steps |
 |------|------|-------|
-| `DashboardPage → Cn` | cross_community | 4 |
-| `EventPage → Cn` | cross_community | 4 |
-| `QRPage → Cn` | cross_community | 4 |
-| `ScoreCardPage → Cn` | cross_community | 4 |
-| `LeaderboardPage → Cn` | cross_community | 4 |
+| `PlayQuizPage → EnsureAnonymousStudentAuth` | cross_community | 5 |
+| `PlayQuizPage → ToMs` | cross_community | 5 |
+| `AdminQuizPage → Cn` | cross_community | 4 |
+| `PlayQuizPage → Unsubscribe` | intra_community | 4 |
+| `QuizQRPage → Cn` | cross_community | 4 |
+| `JoinQuizPage → Cn` | cross_community | 4 |
 | `Home → Cn` | cross_community | 4 |
-| `ScorePage → Cn` | cross_community | 4 |
-| `RatePage → Cn` | cross_community | 4 |
-| `EditParticipantDialog → Cn` | cross_community | 4 |
-| `DashboardPage → FadeIn` | cross_community | 3 |
+| `QuizLeaderboardPage → Cn` | cross_community | 4 |
+| `QuestionImportDialog → Cn` | cross_community | 4 |
+| `IndividualLeaderboard → Cn` | cross_community | 4 |
 
 ## How to Explore
 
-1. `context({name: "cn"})` — see callers and callees
+1. `context({name: "DashboardClient"})` — see callers and callees
 2. `query({search_query: "ui"})` — find related execution flows
 3. Read key files listed above for implementation details
 4. `explain({target: "<file or symbol>"})` — persisted taint findings (source→sink data flows), when indexed with `--pdg`
