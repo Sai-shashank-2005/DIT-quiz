@@ -1,13 +1,21 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, connectAuthEmulator } from "firebase/auth";
-import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
+import {
+  browserLocalPersistence,
+  connectAuthEmulator,
+  getAuth,
+  setPersistence,
+  signInAnonymously,
+  type User,
+} from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 
 const firebaseConfig =
   process.env.NEXT_PUBLIC_USE_EMULATOR === "true"
     ? {
         apiKey: "demo-api-key",
         authDomain: "demo-project.firebaseapp.com",
-        projectId: "demo-project",
+        projectId:
+          process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "demo-project",
         storageBucket: "demo-project.appspot.com",
         messagingSenderId: "000000000000",
         appId: "1:000000000000:web:0000000000000000",
@@ -38,6 +46,27 @@ if (
   } catch {
     // Already connected
   }
+}
+
+let pendingAnonSignIn: Promise<User> | null = null;
+
+export async function ensureAnonymousStudentAuth(): Promise<User> {
+  if (auth.currentUser) {
+    return auth.currentUser;
+  }
+  if (!pendingAnonSignIn) {
+    pendingAnonSignIn = (async () => {
+      try {
+        await setPersistence(auth, browserLocalPersistence);
+        if (auth.currentUser) return auth.currentUser;
+        const cred = await signInAnonymously(auth);
+        return cred.user;
+      } finally {
+        pendingAnonSignIn = null;
+      }
+    })();
+  }
+  return pendingAnonSignIn;
 }
 
 export { app, auth, db };

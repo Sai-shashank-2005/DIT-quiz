@@ -1,13 +1,13 @@
 import { redirect } from "next/navigation";
-import { verifySession } from "@/lib/actions/auth";
+import { getAdminSession } from "@/lib/quiz/server/auth";
 
 export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const valid = await verifySession();
-  if (!valid) {
+  const session = await getAdminSession();
+  if (!session) {
     redirect("/admin/login");
   }
 

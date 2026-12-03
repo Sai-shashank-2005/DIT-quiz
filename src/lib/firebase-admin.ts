@@ -1,3 +1,4 @@
+import "server-only";
 import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -8,40 +9,36 @@ function getAdminApp(): App {
   }
 
   if (process.env.NEXT_PUBLIC_USE_EMULATOR === "true") {
-    process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
-    process.env.FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099";
-    return initializeApp({ projectId: "demo-project" });
+    process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8080";
+    process.env.FIREBASE_AUTH_EMULATOR_HOST ||= "127.0.0.1:9099";
+    return initializeApp({
+      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "demo-project",
+    });
   }
 
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (serviceAccount) {
+    let parsed: Record<string, unknown>;
     try {
-      const parsed = JSON.parse(serviceAccount);
-      console.log(
-        "[Firebase Admin] Initializing with service account:",
-        parsed.client_email,
-      );
-      return initializeApp({
-        credential: cert(parsed),
-      });
-    } catch (e) {
-      console.error(
-        "[Firebase Admin] Failed to parse service account JSON:",
-        e,
+      parsed = JSON.parse(serviceAccount) as Record<string, unknown>;
+    } catch {
+      throw new Error(
+        "[Firebase Admin] Invalid FIREBASE_SERVICE_ACCOUNT JSON; failing closed.",
       );
     }
+    return initializeApp({
+      credential: cert(parsed),
+    });
   }
 
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (projectId) {
-    console.log(
-      "[Firebase Admin] Initializing with project ID only:",
-      projectId,
-    );
     return initializeApp({ projectId });
   }
 
-  return initializeApp();
+  throw new Error(
+    "[Firebase Admin] Missing Firebase Admin configuration (set NEXT_PUBLIC_USE_EMULATOR=true, FIREBASE_SERVICE_ACCOUNT, or NEXT_PUBLIC_FIREBASE_PROJECT_ID).",
+  );
 }
 
 const adminApp = getAdminApp();

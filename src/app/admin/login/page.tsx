@@ -2,7 +2,9 @@
 
 import { useState, useRef } from "react";
 import { motion } from "framer-motion";
-import { loginWithPassword } from "@/lib/actions/auth";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { useRouter } from "next/navigation";
+import { auth } from "@/lib/firebase";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -10,9 +12,9 @@ import { AppHeader } from "@/components/app-header";
 import { BlurFade } from "@/components/reactbits/blur-fade";
 import { ShinyText } from "@/components/reactbits/shiny-text";
 import { Magnet } from "@/components/reactbits/magnet";
-import { useRouter } from "next/navigation";
 
 export default function AdminLoginPage() {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -27,22 +29,48 @@ export default function AdminLoginPage() {
       setError(`Too many attempts. Try again in ${secs}s.`);
       return;
     }
+
     setLoading(true);
     setError("");
-    const result = await loginWithPassword(password);
-    if (result.error) {
+
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const idToken = await cred.user.getIdToken(true);
+
+      const res = await fetch("/api/auth/admin/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      });
+
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        throw new Error(
+          body?.error?.message || "Admin authorization failed",
+        );
+      }
+
+      router.push("/admin/dashboard");
+      router.refresh();
+    } catch (err) {
       const newAttempts = attempts + 1;
       setAttempts(newAttempts);
       if (newAttempts >= 5) {
         lockoutUntil.current = Date.now() + 30000;
         setError("Too many attempts. Try again in 30s.");
       } else {
-        setError(result.error);
+        const message =
+          err instanceof Error && err.message.includes("auth/")
+            ? "Invalid email or password"
+            : err instanceof Error
+              ? err.message
+              : "Sign in failed";
+        setError(message);
       }
       setLoading(false);
-      return;
     }
-    router.push("/admin/dashboard");
   }
 
   return (
@@ -59,28 +87,49 @@ export default function AdminLoginPage() {
                 animate={{ scale: 1 }}
                 transition={{ type: "spring", stiffness: 200, damping: 15 }}
               >
-                <img src="/logo.jpeg" className="w-16 h-16 object-contain rounded-xl" alt="DIT Logo" />
+                <img
+                  src="/logo.jpeg"
+                  className="w-16 h-16 object-contain rounded-xl"
+                  alt="DIT Logo"
+                />
               </motion.div>
               <h1 className="text-2xl font-bold tracking-tight">
                 <ShinyText text="DIT" speed={4} />
-                <span className="text-muted-foreground">Leaderboard</span>
+                <span className="text-muted-foreground"> Quiz</span>
               </h1>
-              <p className="text-sm text-muted-foreground">Admin Login</p>
+              <p className="text-sm text-muted-foreground">
+                Organizer Sign In
+              </p>
             </div>
           </BlurFade>
 
           <BlurFade delay={0.2}>
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="password">Admin Password</Label>
+                <Label htmlFor="email">Admin Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@example.com"
+                  autoComplete="email"
+                  required
+                  autoFocus
+                  className="h-12 text-base"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
                 <Input
                   id="password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter admin password"
+                  placeholder="Enter password"
+                  autoComplete="current-password"
                   required
-                  autoFocus
                   className="h-12 text-base"
                 />
               </div>
@@ -90,6 +139,7 @@ export default function AdminLoginPage() {
                   initial={{ opacity: 0, y: -5 }}
                   animate={{ opacity: 1, y: 0 }}
                   className="text-sm text-destructive font-medium"
+                  role="alert"
                 >
                   {error}
                 </motion.p>
