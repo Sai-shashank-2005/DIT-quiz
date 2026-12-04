@@ -2,6 +2,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import type { ApiErrorCode, OptionId } from "@/lib/quiz/schemas";
 import { AppError } from "@/lib/quiz/server/http";
+import { refreshLiveLeaderboardIfVisible } from "@/lib/quiz/server/leaderboard";
 import type { SanitizedSelfPacedQuestion } from "@/lib/quiz/server/self-paced";
 
 export interface SubmitAnswerInput {
@@ -57,6 +58,8 @@ export async function submitQuizAnswer(
       res.message ?? "Answer submission rejected",
     );
   }
+
+  await refreshLiveLeaderboardIfVisible(input.quizId, input.runId);
 
   return {
     accepted: true,

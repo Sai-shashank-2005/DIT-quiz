@@ -10,6 +10,7 @@ import {
   type QuizSettings,
 } from "@/lib/quiz/schemas";
 import { AppError } from "@/lib/quiz/server/http";
+import { refreshLiveLeaderboardIfVisible } from "@/lib/quiz/server/leaderboard";
 import {
   requireOwnedQuiz,
   serializeTimestamp,
@@ -347,6 +348,8 @@ export async function joinQuizWithToken(
     );
   }
 
+  await refreshLiveLeaderboardIfVisible(res.quizId, res.runId);
+
   return {
     quizId: res.quizId,
     runId: res.runId,
@@ -466,6 +469,8 @@ export async function patchRosterStudent(
   if (error) {
     throw new AppError("SERVICE_UNAVAILABLE", "Could not update student");
   }
+
+  await refreshLiveLeaderboardIfVisible(quizId, runId, { includeFinal: true });
 
   await supabase.from("quiz_audit_logs").insert({
     run_id: runId,

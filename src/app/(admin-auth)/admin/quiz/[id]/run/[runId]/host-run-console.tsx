@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCountdown } from "@/hooks/use-server-clock";
+import { getSupabaseClient } from "@/lib/supabase/client";
 import {
   TEAM_NUMBERS,
   type ControlAction,
@@ -113,17 +114,55 @@ export function HostRunConsole({
     }
   }, [quizId, runId]);
 
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleRealtimeRefresh = useCallback(() => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refresh();
+    }, 150);
+  }, [refresh]);
+
   useEffect(() => {
     if (run.state === "ended" || run.state === "cancelled") {
       return;
     }
+
+    const supabase = getSupabaseClient();
+    const channel = supabase
+      .channel(`host_run_signals:${runId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "quiz_run_signals",
+          filter: `run_id=eq.${runId}`,
+        },
+        () => {
+          scheduleRealtimeRefresh();
+        },
+      )
+      .subscribe();
+
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         void refresh();
       }
     }, 12000);
-    return () => clearInterval(interval);
-  }, [refresh, run.state]);
+
+    return () => {
+      clearInterval(interval);
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+      void supabase.removeChannel(channel);
+    };
+  }, [refresh, run.state, runId, scheduleRealtimeRefresh]);
 
   async function sendControl(action: ControlAction, mode?: LeaderboardMode) {
     setBusyAction(action + (mode ?? ""));
