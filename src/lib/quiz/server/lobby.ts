@@ -1,5 +1,5 @@
 import "server-only";
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "firebase-admin/firestore";
 import { nanoid } from "nanoid";
 import { adminDb } from "@/lib/firebase-admin";
 import {
@@ -293,6 +293,26 @@ export async function joinQuizWithToken(
   const tokenHash = hashJoinToken(input.token);
   const tokenRef = adminDb.collection("quizJoinTokens").doc(tokenHash);
 
+  // Pre-check roster count outside the transaction so concurrent joins do not
+  // contend on a single run document counter.
+  const preTokenSnap = await tokenRef.get();
+  if (!preTokenSnap.exists) {
+    throw new AppError("NOT_FOUND", "Invalid join link");
+  }
+  const preTokenData = preTokenSnap.data()!;
+  const preRunRef = adminDb
+    .collection("quizzes")
+    .doc(preTokenData.quizId as string)
+    .collection("runs")
+    .doc(preTokenData.runId as string);
+  const preCountSnap = await preRunRef.collection("students").count().get();
+  if (preCountSnap.data().count >= MAX_STUDENTS_PER_RUN) {
+    throw new AppError(
+      "CONFLICT",
+      "Quiz lobby has reached maximum student capacity",
+    );
+  }
+
   return adminDb.runTransaction(async (tx) => {
     const tokenSnap = await tx.get(tokenRef);
     if (!tokenSnap.exists) {
@@ -350,14 +370,6 @@ export async function joinQuizWithToken(
       );
     }
 
-    const enrolledCount = (runData.enrolledCount as number) ?? 0;
-    if (enrolledCount >= MAX_STUDENTS_PER_RUN) {
-      throw new AppError(
-        "CONFLICT",
-        "Quiz lobby has reached maximum student capacity",
-      );
-    }
-
     const settings = quizSettingsSchema.parse(runData.settingsSnapshot ?? {});
     let questionOrder: string[] | undefined;
     if (settings.pacingMode === "self_paced") {
@@ -399,10 +411,6 @@ export async function joinQuizWithToken(
       answeredCount: 0,
       teamNumber: input.teamNumber,
       updatedAt: now,
-    });
-
-    tx.update(runRef, {
-      enrolledCount: FieldValue.increment(1),
     });
 
     return { quizId, runId, publicStudentId };

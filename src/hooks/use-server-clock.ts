@@ -36,9 +36,11 @@ export function useServerClock() {
     const initialTimer = setTimeout(() => {
       void sync();
     }, 0);
+    // Jittered 25-35s interval avoids synchronized /api/time spikes from 100+ clients
+    const intervalMs = 25_000 + Math.floor(Math.random() * 10_000);
     const interval = setInterval(() => {
       void sync();
-    }, 30_000);
+    }, intervalMs);
 
     const handleVisible = () => {
       if (document.visibilityState === "visible") {

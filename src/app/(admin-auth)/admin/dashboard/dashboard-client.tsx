@@ -32,9 +32,12 @@ export function DashboardClient({
   const [quizzes, setQuizzes] = useState(initialQuizzes);
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<QuizRecord | null>(null);
+  const [confirmDeleteAllArchived, setConfirmDeleteAllArchived] =
+    useState(false);
   const [deleting, setDeleting] = useState(false);
   const router = useRouter();
 
+  const archivedCount = quizzes.filter((q) => q.status === "archived").length;
   const filtered = quizzes.filter((q) =>
     q.title.toLowerCase().includes(search.toLowerCase()),
   );
@@ -52,17 +55,22 @@ export function DashboardClient({
         } | null;
         toast.error(body?.error?.message || "Delete failed");
       } else {
-        const data = (await res.json()) as { archived?: boolean };
+        const data = (await res.json()) as {
+          archived?: boolean;
+          deleted?: boolean;
+        };
         if (data.archived) {
           setQuizzes((prev) =>
             prev.map((q) =>
               q.id === deleteTarget.id ? { ...q, status: "archived" } : q,
             ),
           );
-          toast.success(`${deleteTarget.title} archived (has existing runs)`);
+          toast.success(
+            `${deleteTarget.title} archived. Click Delete Permanently to remove all runs.`,
+          );
         } else {
           setQuizzes((prev) => prev.filter((q) => q.id !== deleteTarget.id));
-          toast.success(`${deleteTarget.title} deleted`);
+          toast.success(`${deleteTarget.title} permanently deleted`);
         }
         router.refresh();
       }
@@ -71,6 +79,33 @@ export function DashboardClient({
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
+    }
+  }
+
+  async function handleDeleteAllArchived() {
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/admin/quizzes/archived", {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        toast.error(body?.error?.message || "Failed to delete archived quizzes");
+      } else {
+        const data = (await res.json()) as { deletedCount?: number };
+        setQuizzes((prev) => prev.filter((q) => q.status !== "archived"));
+        toast.success(
+          `Permanently deleted ${data.deletedCount ?? archivedCount} archived quiz(zes)`,
+        );
+        router.refresh();
+      }
+    } catch {
+      toast.error("Failed to delete archived quizzes");
+    } finally {
+      setDeleting(false);
+      setConfirmDeleteAllArchived(false);
     }
   }
 
@@ -112,12 +147,24 @@ export function DashboardClient({
   return (
     <div className="space-y-4">
       <FadeIn>
-        <Input
-          placeholder="Search quizzes..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-12 md:h-14 text-base md:text-lg rounded-xl shadow-sm focus-visible:ring-primary/30 bg-background/60 backdrop-blur-md"
-        />
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <Input
+            placeholder="Search quizzes..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-12 md:h-14 text-base md:text-lg rounded-xl shadow-sm focus-visible:ring-primary/30 bg-background/60 backdrop-blur-md flex-1"
+          />
+          {archivedCount > 0 && (
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setConfirmDeleteAllArchived(true)}
+              className="h-12 md:h-14 px-4 shrink-0 cursor-pointer"
+            >
+              Delete All Archived ({archivedCount})
+            </Button>
+          )}
+        </div>
       </FadeIn>
 
       {filtered.length === 0 ? (
@@ -176,16 +223,16 @@ export function DashboardClient({
                             Manage
                           </Button>
                         </Link>
-                        {quiz.status !== "archived" && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-destructive cursor-pointer"
-                            onClick={() => setDeleteTarget(quiz)}
-                          >
-                            Delete
-                          </Button>
-                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive cursor-pointer"
+                          onClick={() => setDeleteTarget(quiz)}
+                        >
+                          {quiz.status === "archived"
+                            ? "Delete Permanently"
+                            : "Delete"}
+                        </Button>
                       </div>
                     </div>
                   </CardHeader>
@@ -202,10 +249,15 @@ export function DashboardClient({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Quiz?</DialogTitle>
+            <DialogTitle>
+              {deleteTarget?.status === "archived"
+                ? "Permanently Delete Archived Quiz?"
+                : "Delete Quiz?"}
+            </DialogTitle>
             <DialogDescription>
-              This will delete &ldquo;{deleteTarget?.title}&rdquo; (or archive
-              it if runs already exist).
+              {deleteTarget?.status === "archived"
+                ? `This will permanently delete "${deleteTarget?.title}" and all of its runs, student responses, and leaderboards. This cannot be undone.`
+                : `This will delete "${deleteTarget?.title}" (or archive it if runs already exist).`}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2 pt-2">
@@ -222,6 +274,38 @@ export function DashboardClient({
               disabled={deleting}
             >
               {deleting ? "Deleting..." : "Confirm"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={confirmDeleteAllArchived}
+        onOpenChange={(open) => !open && setConfirmDeleteAllArchived(false)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete All Archived Quizzes?</DialogTitle>
+            <DialogDescription>
+              This will permanently delete all {archivedCount} archived
+              quiz(zes) along with their runs, answers, and leaderboards. This
+              cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setConfirmDeleteAllArchived(false)}
+              disabled={deleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDeleteAllArchived}
+              disabled={deleting}
+            >
+              {deleting ? "Deleting..." : `Delete ${archivedCount} Archived`}
             </Button>
           </div>
         </DialogContent>

@@ -217,3 +217,95 @@ export async function publishLeaderboardSnapshot(options: {
     return { published: true, stale: false };
   });
 }
+
+const LIVE_BOARD_THROTTLE_MS = 3000;
+const liveRefreshState = new Map<
+  string,
+  {
+    lastRunMs: number;
+    inFlight: boolean;
+    dirty: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+    latestRevision: number;
+  }
+>();
+
+/**
+ * Coalesce live leaderboard snapshot updates to at most once every 3s per run
+ * so 100+ concurrent self-paced submissions do not contend on runRef or amplify reads.
+ */
+export function scheduleLiveLeaderboardRefresh(options: {
+  quizId: string;
+  runId: string;
+  expectedRevision: number;
+}): void {
+  const key = `${options.quizId}:${options.runId}`;
+  const now = Date.now();
+  const state = liveRefreshState.get(key) ?? {
+    lastRunMs: 0,
+    inFlight: false,
+    dirty: false,
+    timer: null,
+    latestRevision: options.expectedRevision,
+  };
+  state.latestRevision = Math.max(
+    state.latestRevision,
+    options.expectedRevision,
+  );
+  state.dirty = true;
+  liveRefreshState.set(key, state);
+
+  const scheduleTrailing = (cur: typeof state) => {
+    if (cur.timer) return;
+    const waitMs = Math.max(
+      200,
+      LIVE_BOARD_THROTTLE_MS - (Date.now() - cur.lastRunMs),
+    );
+    cur.timer = setTimeout(() => {
+      const latest = liveRefreshState.get(key);
+      if (latest) {
+        latest.timer = null;
+      }
+      runPublish();
+    }, waitMs);
+  };
+
+  const runPublish = () => {
+    const cur = liveRefreshState.get(key);
+    if (!cur || cur.inFlight) return;
+    cur.inFlight = true;
+    cur.dirty = false;
+    cur.lastRunMs = Date.now();
+    const rev = cur.latestRevision;
+    void publishLeaderboardSnapshot({
+      quizId: options.quizId,
+      runId: options.runId,
+      expectedRevision: rev,
+      expectedMode: "live",
+      reconcile: false,
+    })
+      .catch(() => {
+        // Best-effort refresh; next submission or host end reconciles
+      })
+      .finally(() => {
+        const latest = liveRefreshState.get(key);
+        if (latest) {
+          latest.inFlight = false;
+          if (latest.dirty) {
+            scheduleTrailing(latest);
+          }
+        }
+      });
+  };
+
+  if (!state.inFlight && now - state.lastRunMs >= LIVE_BOARD_THROTTLE_MS) {
+    if (state.timer) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    runPublish();
+    return;
+  }
+
+  scheduleTrailing(state);
+}

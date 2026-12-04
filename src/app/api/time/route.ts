@@ -6,7 +6,7 @@ export async function GET(request: Request) {
     const ip = getClientIp(request);
     await enforceRateLimit({
       key: `time:${ip}`,
-      limit: 240,
+      limit: 5000,
       windowMs: 60_000,
     });
     return jsonOk({ serverNowMs: Date.now() });

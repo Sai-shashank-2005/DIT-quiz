@@ -5,7 +5,7 @@ import { quizSettingsSchema, type OptionId } from "@/lib/quiz/schemas";
 import { calculateQuestionScore } from "@/lib/quiz/scoring";
 import { isWithinServerDeadline } from "@/lib/quiz/state-machine";
 import { AppError } from "@/lib/quiz/server/http";
-import { publishLeaderboardSnapshot } from "@/lib/quiz/server/leaderboard";
+import { scheduleLiveLeaderboardRefresh } from "@/lib/quiz/server/leaderboard";
 import {
   buildSanitizedQuestion,
   buildSelfPacedRoundId,
@@ -405,14 +405,10 @@ export async function submitQuizAnswer(
   });
 
   if (txOutcome.shouldPublishLive && txOutcome.leaderboardMode === "live") {
-    await publishLeaderboardSnapshot({
+    scheduleLiveLeaderboardRefresh({
       quizId: input.quizId,
       runId: input.runId,
       expectedRevision: txOutcome.runRevision,
-      expectedMode: "live",
-      reconcile: false,
-    }).catch(() => {
-      // Best-effort live leaderboard refresh; answer submission already committed
     });
   }
 
