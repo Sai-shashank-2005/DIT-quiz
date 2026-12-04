@@ -9,7 +9,7 @@ const LOCAL_HOSTNAMES = new Set([
   "[::1]",
 ]);
 
-const DEPLOYED_APP_URL = "https://dit-quiz-gilt.vercel.app";
+const DEPLOYED_APP_URL = "https://dit-quiz-lovat.vercel.app";
 
 export function isLocalOrigin(urlString: string): boolean {
   try {

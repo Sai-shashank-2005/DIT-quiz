@@ -19,27 +19,27 @@ describe("Quiz join URL token helpers", () => {
   it("extracts origin from forwarded headers before host header", () => {
     const headers = new Headers({
       host: "internal:3000",
-      "x-forwarded-host": "dit-quiz-gilt.vercel.app",
+      "x-forwarded-host": "dit-quiz-lovat.vercel.app",
       "x-forwarded-proto": "https",
     });
     expect(getOriginFromHeaders(headers)).toBe(
-      "https://dit-quiz-gilt.vercel.app",
+      "https://dit-quiz-lovat.vercel.app",
     );
   });
 
   it("prefers non-local request origin over localhost APP_BASE_URL", () => {
     process.env.APP_BASE_URL = "http://localhost:3000";
-    expect(resolveJoinBaseUrl("https://dit-quiz-gilt.vercel.app")).toBe(
-      "https://dit-quiz-gilt.vercel.app",
+    expect(resolveJoinBaseUrl("https://dit-quiz-lovat.vercel.app")).toBe(
+      "https://dit-quiz-lovat.vercel.app",
     );
-    expect(buildJoinUrl("abc123", "https://dit-quiz-gilt.vercel.app")).toBe(
-      "https://dit-quiz-gilt.vercel.app/join/abc123",
+    expect(buildJoinUrl("abc123", "https://dit-quiz-lovat.vercel.app")).toBe(
+      "https://dit-quiz-lovat.vercel.app/join/abc123",
     );
   });
 
   it("prefers explicit non-local APP_BASE_URL over origin fallback", () => {
     process.env.APP_BASE_URL = "https://quiz.dit.edu/";
-    expect(buildJoinUrl("abc123", "https://dit-quiz-gilt.vercel.app")).toBe(
+    expect(buildJoinUrl("abc123", "https://dit-quiz-lovat.vercel.app")).toBe(
       "https://quiz.dit.edu/join/abc123",
     );
   });
@@ -49,9 +49,22 @@ describe("Quiz join URL token helpers", () => {
     expect(
       normalizeJoinUrl(
         "http://localhost:3000/join/tok_123",
-        "https://dit-quiz-gilt.vercel.app",
+        "https://dit-quiz-lovat.vercel.app",
       ),
-    ).toBe("https://dit-quiz-gilt.vercel.app/join/tok_123");
+    ).toBe("https://dit-quiz-lovat.vercel.app/join/tok_123");
+  });
+
+  it("falls back to the configured Vercel deployment URL in production", () => {
+    delete process.env.APP_BASE_URL;
+    delete process.env.VERCEL_URL;
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    vi.stubEnv("VERCEL", "1");
+
+    expect(resolveJoinBaseUrl("http://localhost:3000")).toBe(
+      "https://dit-quiz-lovat.vercel.app",
+    );
+
+    vi.unstubAllEnvs();
   });
 
   it("keeps localhost join URLs when running locally", () => {
