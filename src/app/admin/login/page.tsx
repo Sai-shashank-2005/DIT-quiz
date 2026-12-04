@@ -2,9 +2,7 @@
 
 import { useState, useRef } from "react";
 import { motion } from "framer-motion";
-import { signInWithEmailAndPassword } from "firebase/auth";
 import { useRouter } from "next/navigation";
-import { auth } from "@/lib/firebase";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -34,13 +32,13 @@ export default function AdminLoginPage() {
     setError("");
 
     try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      const idToken = await cred.user.getIdToken(true);
-
       const res = await fetch("/api/auth/admin/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+        }),
       });
 
       if (!res.ok) {
@@ -48,7 +46,7 @@ export default function AdminLoginPage() {
           error?: { message?: string };
         } | null;
         throw new Error(
-          body?.error?.message || "Admin authorization failed",
+          body?.error?.message || "Invalid email or password",
         );
       }
 
@@ -61,13 +59,7 @@ export default function AdminLoginPage() {
         lockoutUntil.current = Date.now() + 30000;
         setError("Too many attempts. Try again in 30s.");
       } else {
-        const message =
-          err instanceof Error && err.message.includes("auth/")
-            ? "Invalid email or password"
-            : err instanceof Error
-              ? err.message
-              : "Sign in failed";
-        setError(message);
+        setError(err instanceof Error ? err.message : "Sign in failed");
       }
       setLoading(false);
     }

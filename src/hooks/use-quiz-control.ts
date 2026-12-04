@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { doc, onSnapshot, Timestamp } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { getSupabaseClient } from "@/lib/supabase/client";
 import type {
   LeaderboardMode,
   OptionId,
@@ -40,9 +39,49 @@ export interface SanitizedQuestion {
 }
 
 function toMs(val: unknown): number | null {
-  if (val instanceof Timestamp) return val.toMillis();
   if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
   return null;
+}
+
+function mapQuizViewRow(d: Record<string, unknown>): QuizViewState {
+  const activeRoundId = (d.active_round_id as string | null) ?? null;
+  return {
+    quizId: d.quiz_id as string,
+    title: d.title as string,
+    state: d.state as RunState,
+    revision: (d.revision as number) ?? 0,
+    questionIndex: (d.question_index as number) ?? -1,
+    questionCount: (d.question_count as number) ?? 0,
+    opensAtMs: toMs(d.opens_at),
+    closesAtMs: toMs(d.closes_at),
+    activeRoundId,
+    leaderboardMode: (d.leaderboard_mode as LeaderboardMode) ?? "hidden",
+    showCorrectness:
+      (d.show_correctness as "after_close" | "after_end") ?? "after_end",
+    pacingMode:
+      d.pacing_mode === "host_paced" || (!d.pacing_mode && activeRoundId)
+        ? "host_paced"
+        : "self_paced",
+    scoringMode: d.scoring_mode === "fixed" ? "fixed" : "time_weighted",
+    teamNames: (d.team_names as Record<string, string>) ?? {},
+  };
+}
+
+function mapCurrentQuestionRow(d: Record<string, unknown>): SanitizedQuestion {
+  return {
+    roundId: d.round_id as string,
+    prompt: d.prompt as string,
+    options: (d.options as Array<{ id: OptionId; text: string }>) ?? [],
+    index: d.question_index as number,
+    points: d.points as number,
+    opensAtMs: toMs(d.opens_at) ?? Date.now(),
+    closesAtMs: toMs(d.closes_at) ?? Date.now(),
+    revision: (d.revision as number) ?? 0,
+  };
 }
 
 export function useQuizControl(runId: string, enabled: boolean) {
@@ -53,48 +92,70 @@ export function useQuizControl(runId: string, enabled: boolean) {
   useEffect(() => {
     if (!runId || !enabled) return;
 
-    const ref = doc(db, "quizViews", runId);
-    const unsubscribe = onSnapshot(
-      ref,
-      (snap) => {
-        if (!snap.exists()) {
-          setView(null);
-          setLoading(false);
-          return;
-        }
-        const d = snap.data();
-        setView({
-          quizId: d.quizId as string,
-          title: d.title as string,
-          state: d.state as RunState,
-          revision: (d.revision as number) ?? 0,
-          questionIndex: (d.questionIndex as number) ?? -1,
-          questionCount: (d.questionCount as number) ?? 0,
-          opensAtMs: toMs(d.opensAt),
-          closesAtMs: toMs(d.closesAt),
-          activeRoundId: (d.activeRoundId as string | null) ?? null,
-          leaderboardMode: (d.leaderboardMode as LeaderboardMode) ?? "hidden",
-          showCorrectness:
-            (d.showCorrectness as "after_close" | "after_end") ?? "after_end",
-          pacingMode:
-            d.pacingMode === "host_paced" || (!d.pacingMode && d.activeRoundId)
-              ? "host_paced"
-              : "self_paced",
-          scoringMode:
-            d.scoringMode === "fixed" ? "fixed" : "time_weighted",
-          teamNames: (d.teamNames as Record<string, string>) ?? {},
-        });
-        setError(null);
-        setLoading(false);
-      },
-      () => {
+    let cancelled = false;
+    const supabase = getSupabaseClient();
+
+    const fetchView = async () => {
+      const { data, error: qErr } = await supabase
+        .from("quiz_views")
+        .select("*")
+        .eq("run_id", runId)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (qErr) {
         setError("Connection interrupted. Reconnecting...");
         setLoading(false);
-      },
-    );
+        return;
+      }
+      setView(data ? mapQuizViewRow(data as Record<string, unknown>) : null);
+      setError(null);
+      setLoading(false);
+    };
+
+    void fetchView();
+
+    const channel = supabase
+      .channel(`quiz_view:${runId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "quiz_views",
+          filter: `run_id=eq.${runId}`,
+        },
+        (payload) => {
+          if (cancelled) return;
+          if (payload.eventType === "DELETE") {
+            setView(null);
+          } else if (payload.new) {
+            setView(mapQuizViewRow(payload.new as Record<string, unknown>));
+          }
+          setError(null);
+          setLoading(false);
+        },
+      )
+      .subscribe((status) => {
+        if (cancelled) return;
+        if (status === "SUBSCRIBED") {
+          setError(null);
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setError("Realtime connection interrupted. Syncing...");
+        }
+      });
+
+    // Lightweight safety poll while waiting/active in case WebSocket is blocked
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchView();
+      }
+    }, 6000);
 
     return () => {
-      unsubscribe();
+      cancelled = true;
+      clearInterval(poll);
+      void supabase.removeChannel(channel);
     };
   }, [runId, enabled]);
 
@@ -116,35 +177,57 @@ export function useCurrentQuestion(
       return;
     }
 
-    const ref = doc(db, "quizViews", runId, "current", "question");
-    const unsubscribe = onSnapshot(
-      ref,
-      (snap) => {
-        if (!snap.exists()) {
-          setRawQuestion(null);
-          return;
-        }
-        const d = snap.data();
-        setRawQuestion({
-          roundId: d.roundId as string,
-          prompt: d.prompt as string,
-          options: d.options as Array<{ id: OptionId; text: string }>,
-          index: d.index as number,
-          points: d.points as number,
-          opensAtMs: toMs(d.opensAt) ?? Date.now(),
-          closesAtMs: toMs(d.closesAt) ?? Date.now(),
-          revision: (d.revision as number) ?? 0,
-        });
-        setError(null);
-      },
-      () => {
+    let cancelled = false;
+    const supabase = getSupabaseClient();
+
+    const fetchQuestion = async () => {
+      const { data, error: qErr } = await supabase
+        .from("quiz_current_questions")
+        .select("*")
+        .eq("run_id", runId)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (qErr) {
         setRawQuestion(null);
         setError("Waiting for question sync...");
-      },
-    );
+        return;
+      }
+      setRawQuestion(
+        data ? mapCurrentQuestionRow(data as Record<string, unknown>) : null,
+      );
+      setError(null);
+    };
+
+    void fetchQuestion();
+
+    const channel = supabase
+      .channel(`quiz_current_q:${runId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "quiz_current_questions",
+          filter: `run_id=eq.${runId}`,
+        },
+        (payload) => {
+          if (cancelled) return;
+          if (payload.eventType === "DELETE") {
+            setRawQuestion(null);
+          } else if (payload.new) {
+            setRawQuestion(
+              mapCurrentQuestionRow(payload.new as Record<string, unknown>),
+            );
+          }
+          setError(null);
+        },
+      )
+      .subscribe();
 
     return () => {
-      unsubscribe();
+      cancelled = true;
+      void supabase.removeChannel(channel);
     };
   }, [runId, isQuestionOpen]);
 

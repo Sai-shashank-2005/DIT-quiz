@@ -1,4 +1,5 @@
 import "server-only";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { quizSettingsSchema, type OptionId } from "@/lib/quiz/schemas";
 import {
   buildRunExportWorkbook,
@@ -7,93 +8,108 @@ import {
   type ExportStudentInfo,
 } from "@/lib/quiz/export-builder";
 import { AppError } from "@/lib/quiz/server/http";
-import { requireOwnedQuiz, serializeTimestamp } from "@/lib/quiz/server/quizzes";
+import {
+  requireOwnedQuiz,
+  serializeTimestamp,
+} from "@/lib/quiz/server/quizzes";
+import { getCachedPublishedVersion } from "@/lib/quiz/server/version-cache";
 
 export async function exportQuizRunXlsx(
   quizId: string,
   runId: string,
   ownerUid: string,
 ): Promise<Buffer> {
-  const { ref: quizRef, data: quizData } = await requireOwnedQuiz(
-    quizId,
-    ownerUid,
-  );
-  const runRef = quizRef.collection("runs").doc(runId);
-  const runSnap = await runRef.get();
-  if (!runSnap.exists) {
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
+
+  const { data: runData, error: rErr } = await supabase
+    .from("quiz_runs")
+    .select("*")
+    .eq("id", runId)
+    .eq("quiz_id", quizId)
+    .maybeSingle();
+
+  if (rErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load quiz run");
+  }
+  if (!runData) {
     throw new AppError("NOT_FOUND", "Quiz run not found");
   }
 
-  const runData = runSnap.data()!;
-  const versionId = runData.versionId as string;
-  const versionRef = quizRef.collection("versions").doc(versionId);
+  const versionId = runData.version_id as string;
   const settings = quizSettingsSchema.parse(
-    runData.settingsSnapshot ?? quizData.settings ?? {},
+    runData.settings_snapshot ?? quizData.settings ?? {},
   );
 
-  const [versionSnap, studentsSnap, roundsSnap] = await Promise.all([
-    versionRef.get(),
-    runRef.collection("students").get(),
-    runRef.collection("rounds").orderBy("index", "asc").get(),
+  const [version, studentsRes, roundsRes, answersRes] = await Promise.all([
+    getCachedPublishedVersion(quizId, versionId),
+    supabase
+      .from("quiz_run_students")
+      .select("uid, public_student_id, display_name, team_number, status")
+      .eq("run_id", runId),
+    supabase
+      .from("quiz_rounds")
+      .select("id, round_index")
+      .eq("run_id", runId)
+      .order("round_index", { ascending: true }),
+    supabase
+      .from("quiz_answers")
+      .select(
+        "round_id, student_uid, selected_option_id, is_correct, awarded_points",
+      )
+      .eq("run_id", runId),
   ]);
 
-  const orderedIds =
-    (versionSnap.data()?.orderedQuestionIds as string[]) ?? [];
-
-  const [questionSnaps, answerSnaps] = await Promise.all([
-    Promise.all(
-      orderedIds.map((qId) => versionRef.collection("questions").doc(qId).get()),
-    ),
-    Promise.all(roundsSnap.docs.map((r) => r.ref.collection("answers").get())),
-  ]);
-
-  const questions: ExportQuestionInfo[] = questionSnaps
-    .filter((s) => s.exists)
-    .map((s, idx) => {
-      const q = s.data()!;
+  const questions: ExportQuestionInfo[] = version.orderedQuestionIds
+    .map((qId, idx) => {
+      const q = version.questionsById.get(qId);
+      if (!q) return null;
       return {
-        id: s.id,
-        order: (q.order as number) ?? idx,
-        prompt: q.prompt as string,
-        correctOptionId: q.correctOptionId as OptionId,
-        points: (q.points as number) ?? 100,
+        id: q.id,
+        order: idx,
+        prompt: q.prompt,
+        correctOptionId: q.correctOptionId,
+        points: q.points ?? settings.defaultPoints,
       };
-    });
+    })
+    .filter((q): q is ExportQuestionInfo => q !== null);
 
-  const students: ExportStudentInfo[] = studentsSnap.docs.map((d) => {
-    const s = d.data();
-    return {
-      uid: d.id,
-      publicStudentId: s.publicStudentId as string,
-      displayName: s.displayName as string,
-      teamNumber: s.teamNumber as number,
-      status: s.status as "active" | "removed",
-    };
-  });
+  const students: ExportStudentInfo[] = (studentsRes.data ?? []).map((s) => ({
+    uid: s.uid as string,
+    publicStudentId: s.public_student_id as string,
+    displayName: s.display_name as string,
+    teamNumber: s.team_number as number,
+    status: s.status as "active" | "removed",
+  }));
+
+  const roundIndexById = new Map<string, number>();
+  for (const r of roundsRes.data ?? []) {
+    roundIndexById.set(r.id as string, r.round_index as number);
+  }
 
   const answers: ExportAnswerInfo[] = [];
-  for (let i = 0; i < roundsSnap.docs.length; i++) {
-    const roundIndex = roundsSnap.docs[i].data().index as number;
-    for (const ansDoc of answerSnaps[i].docs) {
-      const a = ansDoc.data();
-      answers.push({
-        roundIndex,
-        studentUid: (a.studentUid as string) || ansDoc.id,
-        selectedOptionId: a.selectedOptionId as OptionId,
-        isCorrect: a.isCorrect === true,
-        awardedPoints: (a.awardedPoints as number) ?? 0,
-      });
-    }
+  for (const a of answersRes.data ?? []) {
+    const roundIndex = roundIndexById.get(a.round_id as string);
+    if (roundIndex === undefined) continue;
+    answers.push({
+      roundIndex,
+      studentUid: a.student_uid as string,
+      selectedOptionId: a.selected_option_id as OptionId,
+      isCorrect: a.is_correct === true,
+      awardedPoints: (a.awarded_points as number) ?? 0,
+    });
   }
 
   return buildRunExportWorkbook({
-    quizTitle: quizData.title as string,
+    quizTitle: quizData.title,
     runId,
     versionId,
     rankingMode: settings.rankingMode,
     teamNames: settings.teamNames,
-    startedAt: runData.startedAt ? serializeTimestamp(runData.startedAt) : null,
-    endedAt: runData.endedAt ? serializeTimestamp(runData.endedAt) : null,
+    startedAt: runData.started_at
+      ? serializeTimestamp(runData.started_at)
+      : null,
+    endedAt: runData.ended_at ? serializeTimestamp(runData.ended_at) : null,
     students,
     questions,
     answers,

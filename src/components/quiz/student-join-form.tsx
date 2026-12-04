@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { ensureAnonymousStudentAuth } from "@/lib/firebase";
+import { saveStudentToken } from "@/hooks/use-auth";
 import { TEAM_NUMBERS, type PacingMode, type ScoringMode } from "@/lib/quiz/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,14 +58,10 @@ export function StudentJoinForm({
     setError("");
 
     try {
-      const user = await ensureAnonymousStudentAuth();
-      const idToken = await user.getIdToken();
-
       const res = await fetch("/api/quiz/join", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
           token,
@@ -78,11 +74,16 @@ export function StudentJoinForm({
       const data = (await res.json()) as {
         quizId?: string;
         runId?: string;
+        studentToken?: string;
         error?: { message?: string };
       };
 
       if (!res.ok || !data.quizId || !data.runId) {
         throw new Error(data.error?.message || "Failed to join quiz lobby");
+      }
+
+      if (data.studentToken) {
+        saveStudentToken(data.runId, data.studentToken);
       }
 
       toast.success("Joined lobby!");

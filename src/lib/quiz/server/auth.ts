@@ -1,7 +1,12 @@
 import "server-only";
+import crypto from "node:crypto";
 import { cookies } from "next/headers";
-import { adminAuth } from "@/lib/firebase-admin";
+import { getSupabaseAdmin, getSupabaseAnonServer } from "@/lib/supabase/admin";
 import { AppError } from "@/lib/quiz/server/http";
+import {
+  STUDENT_SESSION_COOKIE,
+  verifyStudentToken,
+} from "@/lib/quiz/server/student-token";
 
 export const ADMIN_SESSION_COOKIE = "quiz_admin_session";
 export const ADMIN_SESSION_EXPIRY_MS = 5 * 24 * 60 * 60 * 1000; // 5 days
@@ -14,36 +19,94 @@ export interface AdminSession {
 export interface StudentAuth {
   uid: string;
   isAnonymous: boolean;
+  quizId?: string;
+  runId?: string;
 }
 
-export async function createAdminSessionCookie(idToken: string): Promise<string> {
-  let decoded;
-  try {
-    decoded = await adminAuth.verifyIdToken(idToken, true);
-  } catch {
-    throw new AppError("UNAUTHENTICATED", "Invalid or expired sign-in token");
+interface AdminCookiePayload {
+  uid: string;
+  email: string | null;
+  admin: true;
+  exp: number;
+}
+
+function getAdminSigningSecret(): string {
+  const explicit = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (explicit) return explicit;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (serviceKey) return serviceKey;
+  if (process.env.NODE_ENV !== "production") {
+    return "dev-local-admin-secret";
+  }
+  throw new Error(
+    "Missing ADMIN_SESSION_SECRET or SUPABASE_SERVICE_ROLE_KEY for admin sessions.",
+  );
+}
+
+function signAdminSessionCookie(uid: string, email: string | null): string {
+  const payload: AdminCookiePayload = {
+    uid,
+    email,
+    admin: true,
+    exp: Date.now() + ADMIN_SESSION_EXPIRY_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
+    "base64url",
+  );
+  const sig = crypto
+    .createHmac("sha256", getAdminSigningSecret())
+    .update(encoded)
+    .digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export async function createAdminSessionCookieFromPassword(
+  email: string,
+  password: string,
+): Promise<string> {
+  const anon = getSupabaseAnonServer();
+  const { data, error } = await anon.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+
+  if (error || !data.user) {
+    throw new AppError("UNAUTHENTICATED", "Invalid email or password");
   }
 
-  if (decoded.admin !== true) {
+  if (data.user.app_metadata?.admin !== true) {
     throw new AppError(
       "FORBIDDEN",
       "Admin privileges are required to sign in",
     );
   }
 
-  try {
-    return await adminAuth.createSessionCookie(idToken, {
-      expiresIn: ADMIN_SESSION_EXPIRY_MS,
-    });
-  } catch {
-    throw new AppError(
-      "SERVICE_UNAVAILABLE",
-      "Could not create admin session",
-    );
-  }
+  return signAdminSessionCookie(data.user.id, data.user.email ?? null);
 }
 
-export async function setAdminSessionCookie(sessionCookie: string): Promise<void> {
+export async function createAdminSessionCookie(
+  accessToken: string,
+): Promise<string> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase.auth.getUser(accessToken);
+
+  if (error || !data.user) {
+    throw new AppError("UNAUTHENTICATED", "Invalid or expired sign-in token");
+  }
+
+  if (data.user.app_metadata?.admin !== true) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Admin privileges are required to sign in",
+    );
+  }
+
+  return signAdminSessionCookie(data.user.id, data.user.email ?? null);
+}
+
+export async function setAdminSessionCookie(
+  sessionCookie: string,
+): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(ADMIN_SESSION_COOKIE, sessionCookie, {
     maxAge: Math.floor(ADMIN_SESSION_EXPIRY_MS / 1000),
@@ -64,9 +127,38 @@ export async function getAdminSession(): Promise<AdminSession | null> {
   const sessionCookie = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
   if (!sessionCookie) return null;
 
+  const parts = sessionCookie.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+
   try {
-    const decoded = await adminAuth.verifySessionCookie(sessionCookie, true);
-    if (decoded.admin !== true) return null;
+    const expectedSig = crypto
+      .createHmac("sha256", getAdminSigningSecret())
+      .update(encoded)
+      .digest("base64url");
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expectedBuf = Buffer.from(expectedSig, "utf8");
+    if (
+      sigBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(sigBuf, expectedBuf)
+    ) {
+      return null;
+    }
+
+    const decoded = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8"),
+    ) as AdminCookiePayload;
+
+    if (
+      !decoded ||
+      decoded.admin !== true ||
+      typeof decoded.uid !== "string" ||
+      typeof decoded.exp !== "number" ||
+      decoded.exp < Date.now()
+    ) {
+      return null;
+    }
+
     return {
       uid: decoded.uid,
       email: decoded.email ?? null,
@@ -116,7 +208,6 @@ export function requireOriginCheck(request: Request): void {
     }
   }
 
-  // Require matching Origin/Referer on browser cookie-authenticated mutations
   if (!candidateOrigin || !allowedOrigins.has(candidateOrigin)) {
     throw new AppError("FORBIDDEN", "Cross-origin request rejected");
   }
@@ -126,24 +217,25 @@ export async function requireStudentAuth(
   request: Request,
 ): Promise<StudentAuth> {
   const authHeader = request.headers.get("authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    throw new AppError("UNAUTHENTICATED", "Missing student authorization token");
+  let token =
+    authHeader && authHeader.startsWith("Bearer ")
+      ? authHeader.slice("Bearer ".length).trim()
+      : "";
+
+  if (!token) {
+    const cookieStore = await cookies();
+    token = cookieStore.get(STUDENT_SESSION_COOKIE)?.value?.trim() ?? "";
   }
-  const token = authHeader.slice("Bearer ".length).trim();
+
   if (!token) {
     throw new AppError("UNAUTHENTICATED", "Missing student authorization token");
   }
 
-  try {
-    const decoded = await adminAuth.verifyIdToken(token, true);
-    return {
-      uid: decoded.uid,
-      isAnonymous: decoded.firebase?.sign_in_provider === "anonymous",
-    };
-  } catch {
-    throw new AppError(
-      "UNAUTHENTICATED",
-      "Invalid or expired student session token",
-    );
-  }
+  const verified = verifyStudentToken(token);
+  return {
+    uid: verified.uid,
+    isAnonymous: true,
+    quizId: verified.quizId,
+    runId: verified.runId,
+  };
 }

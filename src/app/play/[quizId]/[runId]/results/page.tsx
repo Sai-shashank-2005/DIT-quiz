@@ -27,27 +27,26 @@ interface ResultsPayload {
 
 export default function PersonalResultsPage() {
   const params = useParams<{ quizId: string; runId: string }>();
-  const { user, loading: authLoading } = useAuth();
+  const { getIdToken, loading: authLoading } = useAuth(params.runId);
   const [results, setResults] = useState<ResultsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (authLoading) return;
-    if (!user) {
-      setError("Student session not found.");
-      setLoading(false);
-      return;
-    }
 
     let active = true;
     (async () => {
       try {
-        const token = await user.getIdToken();
+        const token = await getIdToken();
+        const headers: Record<string, string> = {};
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
         const res = await fetch(
           `/api/quiz/${params.quizId}/${params.runId}/results`,
           {
-            headers: { Authorization: `Bearer ${token}` },
+            headers,
             cache: "no-store",
           },
         );
@@ -72,7 +71,7 @@ export default function PersonalResultsPage() {
     return () => {
       active = false;
     };
-  }, [authLoading, user, params.quizId, params.runId]);
+  }, [authLoading, getIdToken, params.quizId, params.runId]);
 
   return (
     <div className="min-h-dvh bg-background flex flex-col">
