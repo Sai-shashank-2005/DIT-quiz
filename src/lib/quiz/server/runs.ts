@@ -2,6 +2,7 @@ import "server-only";
 import { nanoid } from "nanoid";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
+  TEAM_NUMBERS,
   buildDefaultTeamNames,
   quizSettingsSchema,
   type ControlAction,
@@ -479,5 +480,131 @@ export async function getHostRunDetails(
     },
     activeQuestion,
     submissionCount: ansRes.count ?? 0,
+  };
+}
+
+export async function getHostRunSnapshot(
+  quizId: string,
+  runId: string,
+  ownerUid: string,
+) {
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
+
+  const [{ data: run, error: rErr }, { data: studentRows, error: sErr }] =
+    await Promise.all([
+      supabase
+        .from("quiz_runs")
+        .select("*")
+        .eq("id", runId)
+        .eq("quiz_id", quizId)
+        .maybeSingle(),
+      supabase
+        .from("quiz_run_students")
+        .select(
+          "uid, display_name, team_number, status, public_student_id, joined_at, current_step_index, completed_at",
+        )
+        .eq("run_id", runId)
+        .order("joined_at", { ascending: true }),
+    ]);
+
+  if (rErr || sErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load quiz run");
+  }
+  if (!run) {
+    throw new AppError("NOT_FOUND", "Quiz run not found");
+  }
+
+  const versionId = run.version_id as string;
+  const settings = quizSettingsSchema.parse(
+    run.settings_snapshot ?? quizData.settings ?? {},
+  );
+  const qIndex = (run.question_index as number) ?? -1;
+
+  let activeQuestion: {
+    prompt: string;
+    options: Array<{ id: OptionId; text: string }>;
+    durationSec: number;
+    points: number;
+  } | null = null;
+
+  const [version, ansRes] = await Promise.all([
+    settings.pacingMode === "host_paced" && qIndex >= 0
+      ? getCachedPublishedVersion(quizId, versionId)
+      : Promise.resolve(null),
+    run.active_round_id
+      ? supabase
+          .from("quiz_answers")
+          .select("student_uid", { count: "exact", head: true })
+          .eq("run_id", runId)
+          .eq("round_id", run.active_round_id as string)
+      : Promise.resolve({ count: 0 }),
+  ]);
+
+  if (version) {
+    const qId = version.orderedQuestionIds[qIndex];
+    const qd = qId ? version.questionsById.get(qId) : null;
+    if (qd) {
+      activeQuestion = {
+        prompt: qd.prompt,
+        options: qd.options,
+        durationSec: qd.durationSec ?? settings.defaultDurationSec,
+        points: qd.points ?? settings.defaultPoints,
+      };
+    }
+  }
+
+  const teamCounts: Record<string, number> = {};
+  for (const num of TEAM_NUMBERS) {
+    teamCounts[String(num)] = 0;
+  }
+
+  let enrolledCount = 0;
+  const students = (studentRows ?? []).map((s) => {
+    if (s.status === "active") {
+      enrolledCount += 1;
+      const key = String(s.team_number);
+      teamCounts[key] = (teamCounts[key] ?? 0) + 1;
+    }
+    return {
+      uid: s.uid as string,
+      displayName: s.display_name as string,
+      teamNumber: s.team_number as number,
+      status: s.status as "active" | "removed",
+      publicStudentId: s.public_student_id as string,
+      joinedAt: serializeTimestamp(s.joined_at),
+      currentStepIndex:
+        typeof s.current_step_index === "number" ? s.current_step_index : 0,
+      completed: Boolean(s.completed_at),
+    };
+  });
+
+  return {
+    quizTitle: quizData.title,
+    run: {
+      id: run.id as string,
+      quizId,
+      versionId,
+      state: run.state as RunState,
+      revision: (run.revision as number) ?? 0,
+      questionIndex: qIndex,
+      questionCount: (run.question_count as number) ?? 0,
+      activeRoundId: (run.active_round_id as string | null) ?? null,
+      opensAtMs: run.opens_at ? Date.parse(run.opens_at as string) : null,
+      closesAtMs: run.closes_at ? Date.parse(run.closes_at as string) : null,
+      rosterLocked: Boolean(run.roster_locked),
+      enrolledCount,
+      leaderboardMode: (run.leaderboard_mode as LeaderboardMode) ?? "hidden",
+      adminJoinUrl: (run.admin_join_url as string) || "",
+      createdAt: serializeTimestamp(run.created_at),
+      teamNames: buildDefaultTeamNames(settings.teamNames),
+      rankingMode: settings.rankingMode,
+      pacingMode: settings.pacingMode,
+      scoringMode: settings.scoringMode,
+    },
+    activeQuestion,
+    submissionCount: ansRes.count ?? 0,
+    students,
+    teamCounts,
   };
 }

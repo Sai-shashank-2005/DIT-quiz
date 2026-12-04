@@ -1,6 +1,11 @@
+import { after } from "next/server";
 import { submitAnswerRequestSchema } from "@/lib/quiz/schemas";
 import { requireStudentAuth } from "@/lib/quiz/server/auth";
 import { handleApiError, jsonOk, parseJsonBody } from "@/lib/quiz/server/http";
+import {
+  MIN_LIVE_REFRESH_FALLBACK_MS,
+  refreshLiveLeaderboardIfVisible,
+} from "@/lib/quiz/server/leaderboard";
 import { enforceRateLimit, getClientIp } from "@/lib/quiz/server/rate-limit";
 import { submitQuizAnswer } from "@/lib/quiz/server/submit-answer";
 
@@ -27,14 +32,23 @@ export async function POST(
     ]);
 
     const body = await parseJsonBody(request, submitAnswerRequestSchema);
-    const receipt = await submitQuizAnswer({
-      quizId,
-      runId,
-      uid: student.uid,
-      roundId: body.roundId,
-      selectedOptionId: body.selectedOptionId,
-      requestId: body.requestId,
-    });
+    const receipt = await submitQuizAnswer(
+      {
+        quizId,
+        runId,
+        uid: student.uid,
+        roundId: body.roundId,
+        selectedOptionId: body.selectedOptionId,
+        requestId: body.requestId,
+      },
+      { skipLeaderboardRefresh: true },
+    );
+
+    after(() =>
+      refreshLiveLeaderboardIfVisible(quizId, runId, {
+        minIntervalMs: MIN_LIVE_REFRESH_FALLBACK_MS,
+      }),
+    );
 
     return jsonOk(receipt);
   } catch (err) {

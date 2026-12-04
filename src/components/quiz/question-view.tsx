@@ -18,6 +18,38 @@ interface ReceiptState {
   receivedAt: string;
 }
 
+const REQUEST_TIMEOUT_MS = 15_000;
+const MAX_AUTO_ADVANCE_RETRIES = 4;
+
+async function postJsonWithTimeout<T>(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let data: T | null = null;
+    if (text) {
+      try {
+        data = JSON.parse(text) as T;
+      } catch {
+        data = null;
+      }
+    }
+    return { ok: res.ok, status: res.status, data };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 interface QuestionViewProps {
   quizId: string;
   runId: string;
@@ -31,6 +63,7 @@ interface QuestionViewProps {
     nextQuestion: SanitizedQuestion | null,
     completed: boolean,
   ) => void;
+  onSyncSession?: () => Promise<void>;
 }
 
 export function QuestionView({
@@ -43,6 +76,7 @@ export function QuestionView({
   pacingMode = "host_paced",
   scoringMode = "time_weighted",
   onSelfPacedAdvance,
+  onSyncSession,
 }: QuestionViewProps) {
   const { getIdToken } = useAuth(runId);
   const { remainingSec, expired } = useCountdown(question.closesAtMs);
@@ -51,16 +85,34 @@ export function QuestionView({
   );
   const [submitting, setSubmitting] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [advanceRetryTick, setAdvanceRetryTick] = useState(0);
   const [error, setError] = useState("");
   const requestIdRef = useRef<{ key: string; id: string } | null>(null);
   const advancingRoundRef = useRef<string | null>(null);
+  const advanceRetriesRef = useRef<number>(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setSelected(existingReceipt?.selectedOptionId ?? null);
     setError("");
     setAdvancing(false);
     requestIdRef.current = null;
+    advancingRoundRef.current = null;
+    advanceRetriesRef.current = 0;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
   }, [question.roundId, existingReceipt?.selectedOptionId]);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const isSelfPaced = pacingMode === "self_paced";
   const submitted = Boolean(existingReceipt);
@@ -76,10 +128,14 @@ export function QuestionView({
           : "";
 
   const advanceOnExpiry = useCallback(
-    async (roundId: string) => {
+    async (roundId: string, manual = false) => {
       if (advancingRoundRef.current === roundId) return;
       advancingRoundRef.current = roundId;
       setAdvancing(true);
+      if (manual) {
+        advanceRetriesRef.current = 0;
+        setError("");
+      }
 
       try {
         const idToken = await getIdToken();
@@ -89,30 +145,37 @@ export function QuestionView({
         if (idToken) {
           headers.Authorization = `Bearer ${idToken}`;
         }
-        const res = await fetch(`/api/quiz/${quizId}/${runId}/advance`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ roundId }),
-        });
-
-        const data = (await res.json()) as {
+        const res = await postJsonWithTimeout<{
           question?: SanitizedQuestion | null;
           completed?: boolean;
           error?: { code?: string; message?: string };
-        };
+        }>(`/api/quiz/${quizId}/${runId}/advance`, headers, { roundId });
 
-        if (!res.ok) {
-          // If client clock ran slightly ahead of server, allow retry shortly
-          if (res.status === 409) {
-            setTimeout(() => {
+        const data = res.data;
+
+        if (!res.ok || !data) {
+          if (
+            (res.status === 409 || res.status >= 500) &&
+            advanceRetriesRef.current < MAX_AUTO_ADVANCE_RETRIES
+          ) {
+            advanceRetriesRef.current += 1;
+            const delayMs = res.status === 409 ? 800 : 1500;
+            retryTimerRef.current = setTimeout(() => {
+              retryTimerRef.current = null;
               if (advancingRoundRef.current === roundId) {
                 advancingRoundRef.current = null;
                 setAdvancing(false);
+                setAdvanceRetryTick((t) => t + 1);
               }
-            }, 600);
+            }, delayMs);
             return;
           }
-          throw new Error(data.error?.message || "Could not advance question");
+          throw new Error(
+            data?.error?.message ||
+              (res.status >= 500
+                ? "Server timed out while loading next question. Tap Retry."
+                : "Could not advance question"),
+          );
         }
 
         toast.info(
@@ -122,12 +185,30 @@ export function QuestionView({
         );
         onSelfPacedAdvance?.(data.question ?? null, Boolean(data.completed));
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : "Could not load next question";
+        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        if (advanceRetriesRef.current < MAX_AUTO_ADVANCE_RETRIES) {
+          advanceRetriesRef.current += 1;
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            if (advancingRoundRef.current === roundId) {
+              advancingRoundRef.current = null;
+              setAdvancing(false);
+              setAdvanceRetryTick((t) => t + 1);
+            }
+          }, 1500);
+          return;
+        }
+        const msg = isAbort
+          ? "Request timed out while loading next question. Tap Retry."
+          : err instanceof Error
+            ? err.message
+            : "Could not load next question";
         setError(msg);
         advancingRoundRef.current = null;
       } finally {
-        setAdvancing(false);
+        if (!retryTimerRef.current) {
+          setAdvancing(false);
+        }
       }
     },
     [getIdToken, onSelfPacedAdvance, quizId, runId],
@@ -139,12 +220,14 @@ export function QuestionView({
       expired &&
       !submitted &&
       !submitting &&
-      advancingRoundRef.current !== question.roundId
+      advancingRoundRef.current !== question.roundId &&
+      advanceRetriesRef.current <= MAX_AUTO_ADVANCE_RETRIES
     ) {
       void advanceOnExpiry(question.roundId);
     }
   }, [
     advanceOnExpiry,
+    advanceRetryTick,
     expired,
     isSelfPaced,
     question.roundId,
@@ -177,17 +260,7 @@ export function QuestionView({
         headers.Authorization = `Bearer ${idToken}`;
       }
 
-      const res = await fetch(`/api/quiz/${quizId}/${runId}/answers`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          roundId: question.roundId,
-          selectedOptionId: selected,
-          requestId,
-        }),
-      });
-
-      const data = (await res.json()) as {
+      const res = await postJsonWithTimeout<{
         accepted?: boolean;
         receiptId?: string;
         receivedAt?: string;
@@ -195,14 +268,29 @@ export function QuestionView({
         nextQuestion?: SanitizedQuestion | null;
         completed?: boolean;
         error?: { code?: string; message?: string };
-      };
+      }>(`/api/quiz/${quizId}/${runId}/answers`, headers, {
+        roundId: question.roundId,
+        selectedOptionId: selected,
+        requestId,
+      });
 
-      if (!res.ok || !data.accepted) {
-        if (isSelfPaced && data.error?.code === "DEADLINE_PASSED") {
-          void advanceOnExpiry(question.roundId);
+      const data = res.data;
+
+      if (!res.ok || !data?.accepted) {
+        if (isSelfPaced && data?.error?.code === "DEADLINE_PASSED") {
+          void advanceOnExpiry(question.roundId, true);
           return;
         }
-        throw new Error(data.error?.message || "Answer submission rejected");
+        if (isSelfPaced && data?.error?.code === "CONFLICT" && onSyncSession) {
+          await onSyncSession();
+          return;
+        }
+        throw new Error(
+          data?.error?.message ||
+            (res.status >= 500
+              ? "Server took too long to respond. Please tap Submit again."
+              : "Answer submission rejected"),
+        );
       }
 
       if (isSelfPaced) {
@@ -227,8 +315,12 @@ export function QuestionView({
       onReceipt(nextReceipt);
       toast.success("Answer submitted!");
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Could not submit answer";
+      const isAbort = err instanceof DOMException && err.name === "AbortError";
+      const msg = isAbort
+        ? "Request timed out. Please tap Submit again."
+        : err instanceof Error
+          ? err.message
+          : "Could not submit answer";
       setError(msg);
       toast.error(msg);
     } finally {
@@ -324,10 +416,37 @@ export function QuestionView({
             </p>
           </div>
         ) : expired ? (
-          <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/5 text-destructive text-sm font-medium text-center">
-            {isSelfPaced
-              ? "Time up — loading next question..."
-              : "Time up — waiting for host to close or advance."}
+          <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/5 text-destructive text-sm font-medium text-center space-y-2.5">
+            <p>
+              {isSelfPaced
+                ? advancing
+                  ? "Time up — loading next question..."
+                  : "Time up — ready to move to the next question."
+                : "Time up — waiting for host to close or advance."}
+            </p>
+            {isSelfPaced && !advancing && (
+              <div className="flex flex-wrap gap-2 justify-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void advanceOnExpiry(question.roundId, true)}
+                  className="cursor-pointer"
+                >
+                  Load Next Question
+                </Button>
+                {onSyncSession && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void onSyncSession()}
+                    className="cursor-pointer"
+                  >
+                    Sync Session
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-2">

@@ -314,6 +314,7 @@ export async function joinQuizWithToken(
     teamNumber: number;
     acknowledgedRules: true;
   },
+  options?: { skipLeaderboardRefresh?: boolean },
 ): Promise<{ quizId: string; runId: string; publicStudentId: string }> {
   const supabase = getSupabaseAdmin();
   const tokenHash = hashJoinToken(input.token);
@@ -348,7 +349,11 @@ export async function joinQuizWithToken(
     );
   }
 
-  await refreshLiveLeaderboardIfVisible(res.quizId, res.runId);
+  if (!options?.skipLeaderboardRefresh) {
+    await refreshLiveLeaderboardIfVisible(res.quizId, res.runId, {
+      minIntervalMs: 2500,
+    });
+  }
 
   return {
     quizId: res.quizId,

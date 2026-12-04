@@ -1,7 +1,6 @@
 import { requireAdminSession } from "@/lib/quiz/server/auth";
 import { handleApiError, jsonOk } from "@/lib/quiz/server/http";
-import { getRunRoster } from "@/lib/quiz/server/lobby";
-import { getHostRunDetails } from "@/lib/quiz/server/runs";
+import { getHostRunSnapshot } from "@/lib/quiz/server/runs";
 
 export async function GET(
   _request: Request,
@@ -10,11 +9,8 @@ export async function GET(
   try {
     const session = await requireAdminSession();
     const { quizId, runId } = await context.params;
-    const [hostState, roster] = await Promise.all([
-      getHostRunDetails(quizId, runId, session.uid),
-      getRunRoster(quizId, runId, session.uid),
-    ]);
-    return jsonOk({ ok: true, ...hostState, ...roster });
+    const snapshot = await getHostRunSnapshot(quizId, runId, session.uid);
+    return jsonOk({ ok: true, ...snapshot });
   } catch (err) {
     return handleApiError(err);
   }

@@ -1,8 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { AppHeader } from "@/components/app-header";
 import { getAdminSession } from "@/lib/quiz/server/auth";
-import { getRunRoster } from "@/lib/quiz/server/lobby";
-import { getHostRunDetails } from "@/lib/quiz/server/runs";
+import { getHostRunSnapshot } from "@/lib/quiz/server/runs";
 import { HostRunConsole } from "./host-run-console";
 
 export const dynamic = "force-dynamic";
@@ -17,13 +16,9 @@ export default async function HostRunPage({
 
   const { id, runId } = await params;
 
-  let hostDetails;
-  let roster;
+  let snapshot;
   try {
-    [hostDetails, roster] = await Promise.all([
-      getHostRunDetails(id, runId, session.uid),
-      getRunRoster(id, runId, session.uid),
-    ]);
+    snapshot = await getHostRunSnapshot(id, runId, session.uid);
   } catch {
     notFound();
   }
@@ -32,7 +27,7 @@ export default async function HostRunPage({
     <div className="min-h-dvh bg-background flex flex-col">
       <AppHeader
         title="Host Run Control"
-        subtitle={hostDetails.quizTitle}
+        subtitle={snapshot.quizTitle}
         backLabel="Quiz"
         backHref={`/admin/quiz/${id}`}
       />
@@ -41,11 +36,11 @@ export default async function HostRunPage({
         <HostRunConsole
           quizId={id}
           runId={runId}
-          initialRun={hostDetails.run}
-          initialQuestion={hostDetails.activeQuestion}
-          initialSubmissionCount={hostDetails.submissionCount}
-          initialStudents={roster.students}
-          initialTeamCounts={roster.teamCounts}
+          initialRun={snapshot.run}
+          initialQuestion={snapshot.activeQuestion}
+          initialSubmissionCount={snapshot.submissionCount}
+          initialStudents={snapshot.students}
+          initialTeamCounts={snapshot.teamCounts}
         />
       </div>
     </div>

@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { joinQuizRequestSchema } from "@/lib/quiz/schemas";
 import { handleApiError, jsonOk, parseJsonBody } from "@/lib/quiz/server/http";
+import {
+  MIN_LIVE_REFRESH_FALLBACK_MS,
+  refreshLiveLeaderboardIfVisible,
+} from "@/lib/quiz/server/leaderboard";
 import { joinQuizWithToken } from "@/lib/quiz/server/lobby";
 import { enforceRateLimit, getClientIp } from "@/lib/quiz/server/rate-limit";
 import {
@@ -42,7 +47,14 @@ export async function POST(request: Request) {
       windowMs: 60_000,
     });
 
-    const result = await joinQuizWithToken(uid, body);
+    const result = await joinQuizWithToken(uid, body, {
+      skipLeaderboardRefresh: true,
+    });
+    after(() =>
+      refreshLiveLeaderboardIfVisible(result.quizId, result.runId, {
+        minIntervalMs: MIN_LIVE_REFRESH_FALLBACK_MS,
+      }),
+    );
     const studentToken = signStudentToken({
       uid,
       quizId: result.quizId,

@@ -24,14 +24,25 @@ export async function reconcileStudentStatsFromAnswers(
   }
 }
 
+const MIN_LIVE_REFRESH_FALLBACK_MS = 2500;
+const lastRefreshAtByRun = new Map<string, number>();
+const inFlightRefreshByRun = new Map<string, Promise<void>>();
+
 export async function publishLeaderboardSnapshot(options: {
   quizId: string;
   runId: string;
   expectedRevision: number;
   expectedMode: LeaderboardMode;
   reconcile?: boolean;
+  prefetchedRun?: {
+    revision: number;
+    leaderboard_mode: string;
+    publication_revision: number;
+    settings_snapshot: unknown;
+  };
 }): Promise<{ published: boolean; stale: boolean }> {
-  const { quizId, runId, expectedRevision, expectedMode, reconcile } = options;
+  const { quizId, runId, expectedRevision, expectedMode, reconcile, prefetchedRun } =
+    options;
   const supabase = getSupabaseAdmin();
 
   if (reconcile && expectedMode !== "hidden") {
@@ -39,12 +50,16 @@ export async function publishLeaderboardSnapshot(options: {
   }
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { data: runCheck } = await supabase
-      .from("quiz_runs")
-      .select("revision, leaderboard_mode, publication_revision, settings_snapshot")
-      .eq("id", runId)
-      .eq("quiz_id", quizId)
-      .maybeSingle();
+    let runCheck = attempt === 0 ? prefetchedRun ?? null : null;
+    if (!runCheck) {
+      const { data } = await supabase
+        .from("quiz_runs")
+        .select("revision, leaderboard_mode, publication_revision, settings_snapshot")
+        .eq("id", runId)
+        .eq("quiz_id", quizId)
+        .maybeSingle();
+      runCheck = data;
+    }
 
     if (
       !runCheck ||
@@ -163,35 +178,87 @@ export async function publishLeaderboardSnapshot(options: {
 /**
  * Refresh the public leaderboard projection after student joins, answers, or roster edits
  * whenever the host has the board visible.
+ *
+ * When `minIntervalMs` is set, refreshes are throttled both per-instance and against
+ * `quiz_public_boards.updated_at` so concurrent answer bursts don't hammer Postgres.
  */
 export async function refreshLiveLeaderboardIfVisible(
   quizId: string,
   runId: string,
-  options?: { includeFinal?: boolean },
+  options?: { includeFinal?: boolean; minIntervalMs?: number },
 ): Promise<void> {
-  try {
-    const supabase = getSupabaseAdmin();
-    const { data: runRow } = await supabase
-      .from("quiz_runs")
-      .select("revision, leaderboard_mode")
-      .eq("id", runId)
-      .eq("quiz_id", quizId)
-      .maybeSingle();
+  const minIntervalMs = options?.minIntervalMs ?? 0;
+  if (minIntervalMs > 0) {
+    const existingInFlight = inFlightRefreshByRun.get(runId);
+    if (existingInFlight) {
+      return;
+    }
+    const lastMs = lastRefreshAtByRun.get(runId) ?? 0;
+    if (Date.now() - lastMs < minIntervalMs) {
+      return;
+    }
+  }
 
-    if (!runRow) return;
-    const mode = runRow.leaderboard_mode as LeaderboardMode;
-    const shouldRefresh =
-      mode === "live" || (Boolean(options?.includeFinal) && mode === "final");
-    if (!shouldRefresh) return;
+  const runTask = (async () => {
+    try {
+      const supabase = getSupabaseAdmin();
+      const [{ data: runRow }, boardRes] = await Promise.all([
+        supabase
+          .from("quiz_runs")
+          .select("revision, leaderboard_mode, publication_revision, settings_snapshot")
+          .eq("id", runId)
+          .eq("quiz_id", quizId)
+          .maybeSingle(),
+        minIntervalMs > 0
+          ? supabase
+              .from("quiz_public_boards")
+              .select("updated_at, mode")
+              .eq("run_id", runId)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
 
-    await publishLeaderboardSnapshot({
-      quizId,
-      runId,
-      expectedRevision: (runRow.revision as number) ?? 0,
-      expectedMode: mode,
-      reconcile: false,
-    });
-  } catch (err) {
-    console.warn("[Leaderboard] Live snapshot refresh failed:", err);
+      if (!runRow) return;
+      const mode = runRow.leaderboard_mode as LeaderboardMode;
+      const shouldRefresh =
+        mode === "live" || (Boolean(options?.includeFinal) && mode === "final");
+      if (!shouldRefresh) return;
+
+      if (minIntervalMs > 0 && boardRes.data?.updated_at && boardRes.data.mode === mode) {
+        const updatedMs = Date.parse(boardRes.data.updated_at as string);
+        if (!Number.isNaN(updatedMs) && Date.now() - updatedMs < minIntervalMs) {
+          lastRefreshAtByRun.set(runId, updatedMs);
+          return;
+        }
+      }
+
+      lastRefreshAtByRun.set(runId, Date.now());
+      await publishLeaderboardSnapshot({
+        quizId,
+        runId,
+        expectedRevision: (runRow.revision as number) ?? 0,
+        expectedMode: mode,
+        reconcile: false,
+        prefetchedRun: runRow,
+      });
+      lastRefreshAtByRun.set(runId, Date.now());
+    } catch (err) {
+      console.warn("[Leaderboard] Live snapshot refresh failed:", err);
+    }
+  })();
+
+  if (minIntervalMs > 0) {
+    inFlightRefreshByRun.set(runId, runTask);
+    try {
+      await runTask;
+    } finally {
+      if (inFlightRefreshByRun.get(runId) === runTask) {
+        inFlightRefreshByRun.delete(runId);
+      }
+    }
+  } else {
+    await runTask;
   }
 }
+
+export { MIN_LIVE_REFRESH_FALLBACK_MS };

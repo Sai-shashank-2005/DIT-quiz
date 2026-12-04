@@ -93,9 +93,13 @@ export function useQuizControl(runId: string, enabled: boolean) {
     if (!runId || !enabled) return;
 
     let cancelled = false;
+    let realtimeSubscribed = false;
+    let latestState: RunState | null = null;
+    let lastFetchMs = 0;
     const supabase = getSupabaseClient();
 
     const fetchView = async () => {
+      lastFetchMs = Date.now();
       const { data, error: qErr } = await supabase
         .from("quiz_views")
         .select("*")
@@ -108,7 +112,9 @@ export function useQuizControl(runId: string, enabled: boolean) {
         setLoading(false);
         return;
       }
-      setView(data ? mapQuizViewRow(data as Record<string, unknown>) : null);
+      const mapped = data ? mapQuizViewRow(data as Record<string, unknown>) : null;
+      latestState = mapped?.state ?? null;
+      setView(mapped);
       setError(null);
       setLoading(false);
     };
@@ -128,9 +134,12 @@ export function useQuizControl(runId: string, enabled: boolean) {
         (payload) => {
           if (cancelled) return;
           if (payload.eventType === "DELETE") {
+            latestState = null;
             setView(null);
           } else if (payload.new) {
-            setView(mapQuizViewRow(payload.new as Record<string, unknown>));
+            const mapped = mapQuizViewRow(payload.new as Record<string, unknown>);
+            latestState = mapped.state;
+            setView(mapped);
           }
           setError(null);
           setLoading(false);
@@ -139,18 +148,28 @@ export function useQuizControl(runId: string, enabled: boolean) {
       .subscribe((status) => {
         if (cancelled) return;
         if (status === "SUBSCRIBED") {
+          realtimeSubscribed = true;
           setError(null);
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          realtimeSubscribed = false;
           setError("Realtime connection interrupted. Syncing...");
         }
       });
 
-    // Lightweight safety poll while waiting/active in case WebSocket is blocked
+    // Adaptive poll: fast fallback when Realtime is disconnected, light safety check when subscribed
     const poll = setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (
+        document.visibilityState !== "visible" ||
+        latestState === "ended" ||
+        latestState === "cancelled"
+      ) {
+        return;
+      }
+      const minInterval = realtimeSubscribed ? 45_000 : 8_000;
+      if (Date.now() - lastFetchMs >= minInterval) {
         void fetchView();
       }
-    }, 6000);
+    }, 8_000);
 
     return () => {
       cancelled = true;

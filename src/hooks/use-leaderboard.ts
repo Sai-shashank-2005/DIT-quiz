@@ -42,9 +42,13 @@ export function useLeaderboard(runId: string) {
     if (!runId) return;
 
     let cancelled = false;
+    let realtimeSubscribed = false;
+    let latestMode: LeaderboardMode | null = null;
+    let lastFetchMs = 0;
     const supabase = getSupabaseClient();
 
     const fetchBoard = async () => {
+      lastFetchMs = Date.now();
       const { data, error: bErr } = await supabase
         .from("quiz_public_boards")
         .select("*")
@@ -60,6 +64,7 @@ export function useLeaderboard(runId: string) {
       }
 
       if (!data || data.mode === "hidden") {
+        latestMode = "hidden";
         setBoard(null);
         setHidden(true);
         setError(null);
@@ -67,8 +72,10 @@ export function useLeaderboard(runId: string) {
         return;
       }
 
+      const mapped = mapBoardRow(data as Record<string, unknown>);
+      latestMode = mapped.mode;
       setHidden(false);
-      setBoard(mapBoardRow(data as Record<string, unknown>));
+      setBoard(mapped);
       setError(null);
       setLoading(false);
     };
@@ -88,10 +95,12 @@ export function useLeaderboard(runId: string) {
         (payload) => {
           if (cancelled) return;
           if (payload.eventType === "DELETE") {
+            latestMode = "hidden";
             setBoard(null);
             setHidden(true);
           } else if (payload.new) {
             const mapped = mapBoardRow(payload.new as Record<string, unknown>);
+            latestMode = mapped.mode;
             if (mapped.mode === "hidden") {
               setBoard(null);
               setHidden(true);
@@ -119,20 +128,33 @@ export function useLeaderboard(runId: string) {
           const mode = (payload.new as Record<string, unknown>)
             .leaderboard_mode as LeaderboardMode | undefined;
           if (mode === "hidden") {
+            latestMode = "hidden";
             setBoard(null);
             setHidden(true);
           } else if (mode === "live" || mode === "final") {
+            latestMode = mode;
             void fetchBoard();
           }
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (cancelled) return;
+        if (status === "SUBSCRIBED") {
+          realtimeSubscribed = true;
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          realtimeSubscribed = false;
+        }
+      });
 
     const poll = setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState !== "visible" || latestMode === "final") {
+        return;
+      }
+      const minInterval = realtimeSubscribed ? 30_000 : 8_000;
+      if (Date.now() - lastFetchMs >= minInterval) {
         void fetchBoard();
       }
-    }, 6000);
+    }, 8_000);
 
     return () => {
       cancelled = true;

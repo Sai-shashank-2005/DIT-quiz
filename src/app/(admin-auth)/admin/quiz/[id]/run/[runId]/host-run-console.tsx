@@ -91,7 +91,15 @@ export function HostRunConsole({
     run.state === "question_open" ? run.closesAtMs : null,
   );
 
+  const refreshInFlightRef = useRef(false);
+  const refreshQueuedRef = useRef(false);
+
   const refresh = useCallback(async () => {
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return;
+    }
+    refreshInFlightRef.current = true;
     try {
       const res = await fetch(`/api/admin/quizzes/${quizId}/runs/${runId}`, {
         cache: "no-store",
@@ -111,6 +119,12 @@ export function HostRunConsole({
       setTeamCounts(data.teamCounts);
     } catch {
       // ignore transient polling failure
+    } finally {
+      refreshInFlightRef.current = false;
+      if (refreshQueuedRef.current) {
+        refreshQueuedRef.current = false;
+        void refresh();
+      }
     }
   }, [quizId, runId]);
 
@@ -118,13 +132,14 @@ export function HostRunConsole({
 
   const scheduleRealtimeRefresh = useCallback(() => {
     if (refreshTimerRef.current) {
-      clearTimeout(refreshTimerRef.current);
+      return;
     }
+    const debounceMs = run.state === "lobby" ? 300 : 1500;
     refreshTimerRef.current = setTimeout(() => {
       refreshTimerRef.current = null;
       void refresh();
-    }, 150);
-  }, [refresh]);
+    }, debounceMs);
+  }, [refresh, run.state]);
 
   useEffect(() => {
     if (run.state === "ended" || run.state === "cancelled") {
@@ -152,7 +167,7 @@ export function HostRunConsole({
       if (document.visibilityState === "visible") {
         void refresh();
       }
-    }, 12000);
+    }, 25000);
 
     return () => {
       clearInterval(interval);

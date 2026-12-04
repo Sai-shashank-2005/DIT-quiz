@@ -25,6 +25,7 @@ export interface SubmitAnswerReceipt {
 
 export async function submitQuizAnswer(
   input: SubmitAnswerInput,
+  options?: { skipLeaderboardRefresh?: boolean },
 ): Promise<SubmitAnswerReceipt> {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase.rpc("rpc_submit_quiz_answer", {
@@ -59,7 +60,11 @@ export async function submitQuizAnswer(
     );
   }
 
-  await refreshLiveLeaderboardIfVisible(input.quizId, input.runId);
+  if (!options?.skipLeaderboardRefresh) {
+    await refreshLiveLeaderboardIfVisible(input.quizId, input.runId, {
+      minIntervalMs: 2500,
+    });
+  }
 
   return {
     accepted: true,

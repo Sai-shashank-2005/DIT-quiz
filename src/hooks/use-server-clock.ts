@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { computeRemainingSeconds } from "@/lib/quiz/state-machine";
 
 interface ClockAnchor {
@@ -8,38 +8,90 @@ interface ClockAnchor {
   perfMs: number;
 }
 
-export function useServerClock() {
-  const anchorRef = useRef<ClockAnchor | null>(null);
-  const [synced, setSynced] = useState(false);
+let sharedAnchor: ClockAnchor | null = null;
+let sharedSynced = false;
+let sharedSettled = false;
+let inFlightSync: Promise<void> | null = null;
+const clockListeners = new Set<() => void>();
 
-  const sync = useCallback(async () => {
+function notifyClockListeners() {
+  for (const listener of clockListeners) {
+    listener();
+  }
+}
+
+async function syncServerClock(): Promise<void> {
+  if (inFlightSync) return inFlightSync;
+
+  inFlightSync = (async () => {
     try {
       const t0 = performance.now();
-      const res = await fetch("/api/time", { cache: "no-store" });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch("/api/time", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
       const t1 = performance.now();
       if (!res.ok) return;
       const data = (await res.json()) as { serverNowMs?: number };
       if (typeof data.serverNowMs === "number") {
+        // Cap half-RTT compensation so serverless cold-starts don't push client ahead of server
         const rtt = Math.max(0, t1 - t0);
-        anchorRef.current = {
-          serverMs: data.serverNowMs + rtt / 2,
+        const halfRtt = Math.min(rtt / 2, 1500);
+        sharedAnchor = {
+          serverMs: data.serverNowMs + halfRtt,
           perfMs: t1,
         };
-        setSynced(true);
+        sharedSynced = true;
       }
     } catch {
       // Keep last known anchor; next sync retries
+    } finally {
+      sharedSettled = true;
+      inFlightSync = null;
+      notifyClockListeners();
     }
-  }, []);
+  })();
+
+  return inFlightSync;
+}
+
+export function getEstimatedServerNowMs(): number {
+  if (!sharedAnchor) return Date.now();
+  return sharedAnchor.serverMs + (performance.now() - sharedAnchor.perfMs);
+}
+
+export function useServerClock() {
+  const [state, setState] = useState(() => ({
+    synced: sharedSynced,
+    settled: sharedSettled,
+  }));
+
+  const sync = useCallback(() => syncServerClock(), []);
 
   useEffect(() => {
+    const update = () => {
+      setState((prev) =>
+        prev.synced === sharedSynced && prev.settled === sharedSettled
+          ? prev
+          : { synced: sharedSynced, settled: sharedSettled },
+      );
+    };
+    clockListeners.add(update);
+
     const initialTimer = setTimeout(() => {
-      void sync();
+      if (!sharedSynced) {
+        void sync();
+      }
     }, 0);
-    // Jittered 25-35s interval avoids synchronized /api/time spikes from 100+ clients
-    const intervalMs = 25_000 + Math.floor(Math.random() * 10_000);
+    // Jittered 35-45s interval avoids synchronized /api/time spikes from 100+ clients
+    const intervalMs = 35_000 + Math.floor(Math.random() * 10_000);
     const interval = setInterval(() => {
-      void sync();
+      if (document.visibilityState === "visible") {
+        void sync();
+      }
     }, intervalMs);
 
     const handleVisible = () => {
@@ -55,6 +107,7 @@ export function useServerClock() {
     window.addEventListener("online", handleOnline);
 
     return () => {
+      clockListeners.delete(update);
       clearTimeout(initialTimer);
       clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisible);
@@ -62,17 +115,16 @@ export function useServerClock() {
     };
   }, [sync]);
 
-  const getEstimatedServerNowMs = useCallback(() => {
-    const anchor = anchorRef.current;
-    if (!anchor) return Date.now();
-    return anchor.serverMs + (performance.now() - anchor.perfMs);
-  }, []);
-
-  return { synced, sync, getEstimatedServerNowMs };
+  return {
+    synced: state.synced,
+    settled: state.settled,
+    sync,
+    getEstimatedServerNowMs,
+  };
 }
 
 export function useCountdown(closesAtMs: number | null) {
-  const { synced, getEstimatedServerNowMs } = useServerClock();
+  const { synced, settled } = useServerClock();
   const [tickNow, setTickNow] = useState<{
     target: number | null;
     remaining: number;
@@ -106,14 +158,15 @@ export function useCountdown(closesAtMs: number | null) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [closesAtMs, synced, getEstimatedServerNowMs]);
+  }, [closesAtMs, synced]);
 
   const syncedTarget = Boolean(closesAtMs && tickNow.target === closesAtMs);
   const remainingSec = syncedTarget ? tickNow.remaining : 0;
 
   return {
     remainingSec,
-    expired: syncedTarget && remainingSec <= 0,
+    // Wait until initial /api/time check settles so local clock skew doesn't falsely expire Q1
+    expired: settled && syncedTarget && remainingSec <= 0,
     clockSynced: synced,
   };
 }

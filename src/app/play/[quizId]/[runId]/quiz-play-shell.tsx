@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/use-auth";
+import { useServerClock } from "@/hooks/use-server-clock";
 import {
   useCurrentQuestion,
   useQuizControl,
@@ -55,6 +56,7 @@ export function QuizPlayShell({
   quizId: string;
   runId: string;
 }) {
+  useServerClock();
   const { getIdToken, loading: authLoading } = useAuth(runId);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -296,6 +298,7 @@ export function QuizPlayShell({
                 setSelfPacedQuestion(nextQ);
                 setSelfPacedCompleted(done);
               }}
+              onSyncSession={loadMe}
             />
           )}
 
