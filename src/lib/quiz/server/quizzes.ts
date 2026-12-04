@@ -1,7 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
-import { adminDb } from "@/lib/firebase-admin";
+import { nanoid } from "nanoid";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   quizSettingsSchema,
   questionInputSchema,
@@ -44,151 +44,149 @@ export interface PublishedVersionSummary {
   createdBy: string;
 }
 
-const BATCH_LIMIT = 400;
-
-async function commitInBatches(
-  ops: Array<(batch: FirebaseFirestore.WriteBatch) => void>,
-): Promise<void> {
-  for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
-    const batch = adminDb.batch();
-    const slice = ops.slice(i, i + BATCH_LIMIT);
-    for (const op of slice) {
-      op(batch);
-    }
-    await batch.commit();
-  }
+interface QuizRow {
+  id: string;
+  title: string;
+  owner_uid: string;
+  status: QuizStatus;
+  revision: number;
+  current_version_id: string | null;
+  draft_question_count: number;
+  settings: unknown;
+  created_at: string;
+  updated_at: string;
 }
 
 export function serializeTimestamp(val: unknown): string {
-  if (val instanceof Timestamp) {
-    return val.toDate().toISOString();
-  }
   if (typeof val === "string") return val;
+  if (val instanceof Date) return val.toISOString();
   return new Date(0).toISOString();
 }
 
 export async function requireOwnedQuiz(
   quizId: string,
   ownerUid: string,
-): Promise<{
-  ref: FirebaseFirestore.DocumentReference;
-  data: FirebaseFirestore.DocumentData;
-}> {
-  const ref = adminDb.collection("quizzes").doc(quizId);
-  const snap = await ref.get();
-  if (!snap.exists) {
+): Promise<QuizRow> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("quizzes")
+    .select("*")
+    .eq("id", quizId)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Database query failed");
+  }
+  if (!data) {
     throw new AppError("NOT_FOUND", "Quiz not found");
   }
-  const data = snap.data()!;
-  if (data.ownerUid !== ownerUid) {
+  const row = data as QuizRow;
+  if (row.owner_uid !== ownerUid) {
     throw new AppError("FORBIDDEN", "You do not have access to this quiz");
   }
-  return { ref, data };
+  return row;
 }
 
 export async function listAdminQuizzes(ownerUid: string): Promise<QuizRecord[]> {
-  // Query only by ownerUid and sort in memory so fresh Firestore databases
-  // do not fail with FAILED_PRECONDITION before composite indexes finish building.
-  const snap = await adminDb
-    .collection("quizzes")
-    .where("ownerUid", "==", ownerUid)
-    .get();
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("quizzes")
+    .select("*")
+    .eq("owner_uid", ownerUid)
+    .order("created_at", { ascending: false });
 
-  return snap.docs
-    .map((doc) => {
-      const d = doc.data();
-      const createdAt = serializeTimestamp(d.createdAt);
-      const createdAtMs =
-        d.createdAt instanceof Timestamp
-          ? d.createdAt.toMillis()
-          : Date.parse(createdAt) || 0;
-      return {
-        createdAtMs,
-        record: {
-          id: doc.id,
-          title: d.title as string,
-          ownerUid: d.ownerUid as string,
-          status: d.status as QuizStatus,
-          revision: (d.revision as number) ?? 0,
-          currentVersionId: (d.currentVersionId as string | null) ?? null,
-          draftQuestionCount: (d.draftQuestionCount as number) ?? 0,
-          settings: quizSettingsSchema.parse(d.settings ?? {}),
-          createdAt,
-          updatedAt: serializeTimestamp(d.updatedAt),
-        },
-      };
-    })
-    .sort((a, b) => {
-      if (b.createdAtMs !== a.createdAtMs) {
-        return b.createdAtMs - a.createdAtMs;
-      }
-      return b.record.id.localeCompare(a.record.id);
-    })
-    .map((item) => item.record);
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not list quizzes");
+  }
+
+  return ((data as QuizRow[]) ?? []).map((d) => ({
+    id: d.id,
+    title: d.title,
+    ownerUid: d.owner_uid,
+    status: d.status,
+    revision: d.revision ?? 0,
+    currentVersionId: d.current_version_id ?? null,
+    draftQuestionCount: d.draft_question_count ?? 0,
+    settings: quizSettingsSchema.parse(d.settings ?? {}),
+    createdAt: serializeTimestamp(d.created_at),
+    updatedAt: serializeTimestamp(d.updated_at),
+  }));
 }
 
 export async function getAdminQuizDetail(quizId: string, ownerUid: string) {
-  const { ref, data } = await requireOwnedQuiz(quizId, ownerUid);
+  const data = await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
 
-  const [draftSnap, versionsSnap, runsSnap] = await Promise.all([
-    ref.collection("draftQuestions").orderBy("order", "asc").get(),
-    ref.collection("versions").orderBy("publishedAt", "desc").get(),
-    ref.collection("runs").orderBy("createdAt", "desc").get(),
+  const [draftRes, versionsRes, runsRes] = await Promise.all([
+    supabase
+      .from("quiz_draft_questions")
+      .select("*")
+      .eq("quiz_id", quizId)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("quiz_versions")
+      .select("*")
+      .eq("quiz_id", quizId)
+      .order("published_at", { ascending: false }),
+    supabase
+      .from("quiz_runs")
+      .select("*")
+      .eq("quiz_id", quizId)
+      .order("created_at", { ascending: false }),
   ]);
 
+  if (draftRes.error || versionsRes.error || runsRes.error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load quiz details");
+  }
+
   const quiz: QuizRecord = {
-    id: ref.id,
-    title: data.title as string,
-    ownerUid: data.ownerUid as string,
-    status: data.status as QuizStatus,
-    revision: (data.revision as number) ?? 0,
-    currentVersionId: (data.currentVersionId as string | null) ?? null,
-    draftQuestionCount: draftSnap.size,
+    id: data.id,
+    title: data.title,
+    ownerUid: data.owner_uid,
+    status: data.status,
+    revision: data.revision ?? 0,
+    currentVersionId: data.current_version_id ?? null,
+    draftQuestionCount: data.draft_question_count ?? 0,
     settings: quizSettingsSchema.parse(data.settings ?? {}),
-    createdAt: serializeTimestamp(data.createdAt),
-    updatedAt: serializeTimestamp(data.updatedAt),
+    createdAt: serializeTimestamp(data.created_at),
+    updatedAt: serializeTimestamp(data.updated_at),
   };
 
-  const draftQuestions: DraftQuestionRecord[] = draftSnap.docs.map((d) => {
-    const q = d.data();
-    return {
-      id: d.id,
-      order: q.order as number,
-      externalId: (q.externalId as string | null) ?? null,
+  const draftQuestions: DraftQuestionRecord[] = (draftRes.data ?? []).map(
+    (q) => ({
+      id: q.id as string,
+      order: q.sort_order as number,
+      externalId: (q.external_id as string | null) ?? null,
       prompt: q.prompt as string,
       options: q.options as QuestionInput["options"],
-      correctOptionId: q.correctOptionId as QuestionInput["correctOptionId"],
-      durationSec: (q.durationSec as number | null) ?? null,
+      correctOptionId: q.correct_option_id as QuestionInput["correctOptionId"],
+      durationSec: (q.duration_sec as number | null) ?? null,
       points: (q.points as number | null) ?? null,
       explanation: (q.explanation as string | null) ?? null,
-    };
-  });
+    }),
+  );
 
-  const versions: PublishedVersionSummary[] = versionsSnap.docs.map((v) => {
-    const vd = v.data();
-    return {
-      id: v.id,
-      questionCount: vd.questionCount as number,
-      contentHash: vd.contentHash as string,
-      publishedAt: serializeTimestamp(vd.publishedAt),
-      createdBy: vd.createdBy as string,
-    };
-  });
+  const versions: PublishedVersionSummary[] = (versionsRes.data ?? []).map(
+    (v) => ({
+      id: v.id as string,
+      questionCount: v.question_count as number,
+      contentHash: v.content_hash as string,
+      publishedAt: serializeTimestamp(v.published_at),
+      createdBy: v.created_by as string,
+    }),
+  );
 
-  const runs = runsSnap.docs.map((r) => {
-    const rd = r.data();
-    return {
-      id: r.id,
-      versionId: rd.versionId as string,
-      state: rd.state as string,
-      revision: (rd.revision as number) ?? 0,
-      questionIndex: (rd.questionIndex as number) ?? -1,
-      leaderboardMode: (rd.leaderboardMode as string) ?? "hidden",
-      createdAt: serializeTimestamp(rd.createdAt),
-      startedAt: rd.startedAt ? serializeTimestamp(rd.startedAt) : null,
-      endedAt: rd.endedAt ? serializeTimestamp(rd.endedAt) : null,
-    };
-  });
+  const runs = (runsRes.data ?? []).map((r) => ({
+    id: r.id as string,
+    versionId: r.version_id as string,
+    state: r.state as string,
+    revision: (r.revision as number) ?? 0,
+    questionIndex: (r.question_index as number) ?? -1,
+    leaderboardMode: (r.leaderboard_mode as string) ?? "hidden",
+    createdAt: serializeTimestamp(r.created_at),
+    startedAt: r.started_at ? serializeTimestamp(r.started_at) : null,
+    endedAt: r.ended_at ? serializeTimestamp(r.ended_at) : null,
+  }));
 
   return { quiz, draftQuestions, versions, runs };
 }
@@ -196,12 +194,31 @@ export async function getAdminQuizDetail(quizId: string, ownerUid: string) {
 export async function createQuiz(
   ownerUid: string,
   input: { title: string; settings?: Partial<QuizSettings> },
-): Promise<{ quizId: string }> {
+): Promise<QuizRecord> {
+  const supabase = getSupabaseAdmin();
+  const id = nanoid(16);
+  const now = new Date().toISOString();
   const settings = quizSettingsSchema.parse(input.settings ?? {});
-  const now = Timestamp.now();
-  const ref = adminDb.collection("quizzes").doc();
 
-  await ref.set({
+  const { error } = await supabase.from("quizzes").insert({
+    id,
+    title: input.title,
+    owner_uid: ownerUid,
+    status: "draft",
+    revision: 0,
+    current_version_id: null,
+    draft_question_count: 0,
+    settings,
+    created_at: now,
+    updated_at: now,
+  });
+
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not create quiz");
+  }
+
+  return {
+    id,
     title: input.title,
     ownerUid,
     status: "draft",
@@ -211,9 +228,7 @@ export async function createQuiz(
     settings,
     createdAt: now,
     updatedAt: now,
-  });
-
-  return { quizId: ref.id };
+  };
 }
 
 export async function updateQuiz(
@@ -225,67 +240,47 @@ export async function updateQuiz(
     expectedRevision: number;
   },
 ): Promise<{ revision: number }> {
-  const ref = adminDb.collection("quizzes").doc(quizId);
+  const data = await requireOwnedQuiz(quizId, ownerUid);
+  if (data.revision !== input.expectedRevision) {
+    throw new AppError(
+      "CONFLICT",
+      "Quiz was updated elsewhere. Refresh and try again.",
+    );
+  }
+  if (data.status === "archived") {
+    throw new AppError("QUIZ_CLOSED", "Archived quizzes cannot be edited");
+  }
 
-  const nextRevision = await adminDb.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) {
-      throw new AppError("NOT_FOUND", "Quiz not found");
-    }
-    const data = snap.data()!;
-    if (data.ownerUid !== ownerUid) {
-      throw new AppError("FORBIDDEN", "You do not have access to this quiz");
-    }
-    if ((data.revision ?? 0) !== input.expectedRevision) {
-      throw new AppError(
-        "CONFLICT",
-        "Quiz was updated elsewhere. Refresh and try again.",
-      );
-    }
-    if (data.status === "archived") {
-      throw new AppError("QUIZ_CLOSED", "Archived quizzes cannot be edited");
-    }
+  const nextRevision = data.revision + 1;
+  const updates: Record<string, unknown> = {
+    revision: nextRevision,
+    updated_at: new Date().toISOString(),
+  };
+  if (input.title !== undefined) updates.title = input.title;
+  if (input.settings !== undefined) {
+    updates.settings = quizSettingsSchema.parse(input.settings);
+  }
 
-    const rev = (data.revision ?? 0) + 1;
-    const updates: Record<string, unknown> = {
-      revision: rev,
-      updatedAt: Timestamp.now(),
-    };
-    if (input.title !== undefined) {
-      updates.title = input.title;
-    }
-    if (input.settings !== undefined) {
-      updates.settings = quizSettingsSchema.parse(input.settings);
-    }
-    tx.update(ref, updates);
-    return rev;
-  });
+  const supabase = getSupabaseAdmin();
+  const { data: updated, error } = await supabase
+    .from("quizzes")
+    .update(updates)
+    .eq("id", quizId)
+    .eq("revision", input.expectedRevision)
+    .select("revision")
+    .maybeSingle();
 
-  return { revision: nextRevision };
-}
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not update quiz");
+  }
+  if (!updated) {
+    throw new AppError(
+      "CONFLICT",
+      "Quiz was updated elsewhere. Refresh and try again.",
+    );
+  }
 
-async function permanentlyDeleteQuizData(
-  quizRef: FirebaseFirestore.DocumentReference,
-  quizId: string,
-): Promise<void> {
-  const [runsSnap, tokensSnap] = await Promise.all([
-    quizRef.collection("runs").get(),
-    adminDb.collection("quizJoinTokens").where("quizId", "==", quizId).get(),
-  ]);
-
-  await Promise.all([
-    ...runsSnap.docs.flatMap((runDoc) => [
-      adminDb.recursiveDelete(adminDb.collection("quizViews").doc(runDoc.id)),
-      adminDb
-        .collection("quizPublicBoards")
-        .doc(runDoc.id)
-        .delete()
-        .catch(() => {}),
-    ]),
-    ...tokensSnap.docs.map((tokenDoc) => tokenDoc.ref.delete()),
-  ]);
-
-  await adminDb.recursiveDelete(quizRef);
+  return { revision: updated.revision as number };
 }
 
 export async function deleteQuiz(
@@ -293,30 +288,53 @@ export async function deleteQuiz(
   ownerUid: string,
   options?: { force?: boolean },
 ) {
-  const { ref, data } = await requireOwnedQuiz(quizId, ownerUid);
-  const runsSnap = await ref.collection("runs").limit(1).get();
-  if (!runsSnap.empty && data.status !== "archived" && !options?.force) {
-    await ref.update({ status: "archived", updatedAt: Timestamp.now() });
+  const data = await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
+
+  const { count } = await supabase
+    .from("quiz_runs")
+    .select("id", { count: "exact", head: true })
+    .eq("quiz_id", quizId);
+
+  if ((count ?? 0) > 0 && data.status !== "archived" && !options?.force) {
+    const { error } = await supabase
+      .from("quizzes")
+      .update({ status: "archived", updated_at: new Date().toISOString() })
+      .eq("id", quizId);
+    if (error) {
+      throw new AppError("SERVICE_UNAVAILABLE", "Could not archive quiz");
+    }
     return { archived: true };
   }
-  await permanentlyDeleteQuizData(ref, quizId);
+
+  // ON DELETE CASCADE cleans up versions, questions, runs, students, rounds,
+  // answers, join tokens, views, and public boards automatically.
+  const { error } = await supabase.from("quizzes").delete().eq("id", quizId);
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not delete quiz");
+  }
   return { deleted: true };
 }
 
 export async function deleteArchivedQuizzes(
   ownerUid: string,
 ): Promise<{ deletedCount: number }> {
-  const snap = await adminDb
-    .collection("quizzes")
-    .where("ownerUid", "==", ownerUid)
-    .get();
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("quizzes")
+    .delete()
+    .eq("owner_uid", ownerUid)
+    .eq("status", "archived")
+    .select("id");
 
-  const archivedDocs = snap.docs.filter((d) => d.data().status === "archived");
-  for (const doc of archivedDocs) {
-    await permanentlyDeleteQuizData(doc.ref, doc.id);
+  if (error) {
+    throw new AppError(
+      "SERVICE_UNAVAILABLE",
+      "Could not delete archived quizzes",
+    );
   }
 
-  return { deletedCount: archivedDocs.length };
+  return { deletedCount: (data ?? []).length };
 }
 
 export async function createImportPreview(
@@ -331,7 +349,7 @@ export async function createImportPreview(
   warnings: ImportWarning[];
   checksum: string;
 }> {
-  const { ref } = await requireOwnedQuiz(quizId, ownerUid);
+  await requireOwnedQuiz(quizId, ownerUid);
 
   if (!fileName.toLowerCase().endsWith(".xlsx")) {
     return {
@@ -361,22 +379,27 @@ export async function createImportPreview(
     };
   }
 
-  const previewRef = ref.collection("importPreviews").doc();
-  const now = Timestamp.now();
-  const expiresAt = Timestamp.fromMillis(now.toMillis() + 30 * 60 * 1000);
-
-  await previewRef.set({
-    ownerUid,
+  const previewId = nanoid(16);
+  const now = Date.now();
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from("quiz_import_previews").insert({
+    id: previewId,
+    quiz_id: quizId,
+    file_name: fileName,
     checksum: parsed.checksum,
-    questions: parsed.questions,
+    rows: parsed.questions,
     warnings: parsed.warnings,
-    createdAt: now,
-    expiresAt,
-    committedAt: null,
+    created_by: ownerUid,
+    created_at: new Date(now).toISOString(),
+    expires_at: new Date(now + 15 * 60 * 1000).toISOString(),
   });
 
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not save import preview");
+  }
+
   return {
-    previewId: previewRef.id,
+    previewId,
     rows: parsed.questions,
     errors: [],
     warnings: parsed.warnings,
@@ -387,171 +410,165 @@ export async function createImportPreview(
 export async function commitImportPreview(
   quizId: string,
   ownerUid: string,
-  input: {
-    previewId: string;
-    checksum: string;
-    mode: "append" | "replace";
-  },
-): Promise<{ draftVersionId: string; count: number; revision: number }> {
-  const { ref } = await requireOwnedQuiz(quizId, ownerUid);
-  const previewRef = ref.collection("importPreviews").doc(input.previewId);
-  const previewSnap = await previewRef.get();
+  input: { previewId: string; checksum: string; mode: "append" | "replace" },
+): Promise<{ revision: number; totalQuestions: number }> {
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  if (quizData.status === "archived") {
+    throw new AppError("QUIZ_CLOSED", "Archived quizzes cannot be modified");
+  }
 
-  if (!previewSnap.exists) {
-    throw new AppError("NOT_FOUND", "Import preview not found");
+  const supabase = getSupabaseAdmin();
+  const { data: preview, error: pErr } = await supabase
+    .from("quiz_import_previews")
+    .select("*")
+    .eq("id", input.previewId)
+    .eq("quiz_id", quizId)
+    .maybeSingle();
+
+  if (pErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not read import preview");
   }
-  const preview = previewSnap.data()!;
-  if (preview.ownerUid !== ownerUid) {
-    throw new AppError("FORBIDDEN", "Import preview access denied");
+  if (!preview) {
+    throw new AppError("NOT_FOUND", "Import preview not found or expired");
   }
-  if (preview.committedAt) {
-    throw new AppError("CONFLICT", "Import preview has already been committed");
-  }
-  const expiresAt = preview.expiresAt as Timestamp;
-  if (expiresAt.toMillis() < Date.now()) {
+  if (new Date(preview.expires_at as string).getTime() < Date.now()) {
     throw new AppError(
       "CONFLICT",
-      "Import preview expired. Please re-upload the workbook.",
+      "Import preview expired. Please upload again.",
     );
   }
   if (preview.checksum !== input.checksum) {
-    throw new AppError("CONFLICT", "Import preview checksum mismatch");
+    throw new AppError("VALIDATION_ERROR", "Import preview checksum mismatch");
   }
 
-  const imported = (preview.questions as ParsedImportQuestion[]) ?? [];
-  if (imported.length === 0) {
-    throw new AppError("VALIDATION_ERROR", "No questions in import preview");
-  }
+  const importedRows = (preview.rows as ParsedImportQuestion[]) ?? [];
+  const { data: existingRows, error: exErr } = await supabase
+    .from("quiz_draft_questions")
+    .select("*")
+    .eq("quiz_id", quizId)
+    .order("sort_order", { ascending: true });
 
-  const existingDraftSnap = await ref
-    .collection("draftQuestions")
-    .orderBy("order", "asc")
-    .get();
-
-  if (
-    input.mode === "append" &&
-    existingDraftSnap.size + imported.length > 500
-  ) {
+  if (exErr) {
     throw new AppError(
-      "VALIDATION_ERROR",
-      "Combined draft questions cannot exceed 500",
+      "SERVICE_UNAVAILABLE",
+      "Could not load existing questions",
     );
   }
 
-  const ops: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
   let startOrder = 0;
-
   if (input.mode === "replace") {
-    for (const doc of existingDraftSnap.docs) {
-      ops.push((batch) => batch.delete(doc.ref));
-    }
+    await supabase.from("quiz_draft_questions").delete().eq("quiz_id", quizId);
   } else {
-    startOrder = existingDraftSnap.size;
+    startOrder = (existingRows ?? []).length;
   }
 
-  for (let i = 0; i < imported.length; i++) {
-    const q = imported[i];
-    const docRef = ref.collection("draftQuestions").doc();
-    ops.push((batch) =>
-      batch.set(docRef, {
-        order: startOrder + i,
-        externalId: q.externalId ?? null,
-        prompt: q.prompt,
-        options: q.options,
-        correctOptionId: q.correctOptionId,
-        durationSec: q.durationSec ?? null,
-        points: q.points ?? null,
-        explanation: q.explanation ?? null,
-      }),
-    );
+  const toInsert = importedRows.map((row, idx) => ({
+    quiz_id: quizId,
+    id: row.id || nanoid(12),
+    sort_order: startOrder + idx,
+    external_id: row.externalId ?? null,
+    prompt: row.prompt,
+    options: row.options,
+    correct_option_id: row.correctOptionId,
+    duration_sec: row.durationSec ?? null,
+    points: row.points ?? null,
+    explanation: row.explanation ?? null,
+  }));
+
+  if (toInsert.length > 0) {
+    const { error: insErr } = await supabase
+      .from("quiz_draft_questions")
+      .upsert(toInsert, { onConflict: "quiz_id,id" });
+    if (insErr) {
+      throw new AppError("SERVICE_UNAVAILABLE", "Could not commit questions");
+    }
   }
 
-  await commitInBatches(ops);
+  const { count } = await supabase
+    .from("quiz_draft_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("quiz_id", quizId);
 
-  const totalCount =
-    input.mode === "replace"
-      ? imported.length
-      : existingDraftSnap.size + imported.length;
+  const totalQuestions = count ?? toInsert.length;
+  const nextRevision = (quizData.revision ?? 0) + 1;
 
-  const nextRevision = await adminDb.runTransaction(async (tx) => {
-    const quizSnap = await tx.get(ref);
-    const rev = ((quizSnap.data()?.revision as number) ?? 0) + 1;
-    tx.update(previewRef, { committedAt: Timestamp.now() });
-    tx.update(ref, {
-      draftQuestionCount: totalCount,
-      revision: rev,
-      updatedAt: Timestamp.now(),
-    });
-    return rev;
-  });
+  await supabase
+    .from("quizzes")
+    .update({
+      draft_question_count: totalQuestions,
+      revision: nextRevision,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", quizId);
 
-  return {
-    draftVersionId: `draft-${nextRevision}`,
-    count: totalCount,
-    revision: nextRevision,
-  };
+  await supabase.from("quiz_import_previews").delete().eq("id", input.previewId);
+
+  return { revision: nextRevision, totalQuestions };
 }
 
 export async function saveDraftQuestions(
   quizId: string,
   ownerUid: string,
   input: { questions: QuestionInput[]; expectedRevision: number },
-): Promise<{ revision: number; count: number }> {
-  const { ref, data } = await requireOwnedQuiz(quizId, ownerUid);
-  if ((data.revision ?? 0) !== input.expectedRevision) {
+): Promise<{ revision: number; questionCount: number }> {
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  if (quizData.revision !== input.expectedRevision) {
     throw new AppError(
       "CONFLICT",
-      "Quiz was updated elsewhere. Refresh and try again.",
+      "Quiz changed elsewhere. Refresh before saving.",
     );
+  }
+  if (quizData.status === "archived") {
+    throw new AppError("QUIZ_CLOSED", "Archived quizzes cannot be modified");
   }
 
   const validated = input.questions.map((q) => questionInputSchema.parse(q));
-  const existingSnap = await ref.collection("draftQuestions").get();
+  const supabase = getSupabaseAdmin();
 
-  const ops: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
-  for (const doc of existingSnap.docs) {
-    ops.push((batch) => batch.delete(doc.ref));
-  }
-  for (let i = 0; i < validated.length; i++) {
-    const q = validated[i];
-    const docRef = q.id
-      ? ref.collection("draftQuestions").doc(q.id)
-      : ref.collection("draftQuestions").doc();
-    ops.push((batch) =>
-      batch.set(docRef, {
-        order: i,
-        externalId: q.id ?? null,
-        prompt: q.prompt,
-        options: q.options,
-        correctOptionId: q.correctOptionId,
-        durationSec: q.durationSec ?? null,
-        points: q.points ?? null,
-        explanation: q.explanation ?? null,
-      }),
-    );
+  const { error: delErr } = await supabase
+    .from("quiz_draft_questions")
+    .delete()
+    .eq("quiz_id", quizId);
+  if (delErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not update questions");
   }
 
-  await commitInBatches(ops);
+  const toInsert = validated.map((q, idx) => ({
+    quiz_id: quizId,
+    id: q.id || nanoid(12),
+    sort_order: idx,
+    external_id: q.id ?? null,
+    prompt: q.prompt,
+    options: q.options,
+    correct_option_id: q.correctOptionId,
+    duration_sec: q.durationSec ?? null,
+    points: q.points ?? null,
+    explanation: q.explanation ?? null,
+  }));
 
-  const nextRevision = await adminDb.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const currRev = (snap.data()?.revision as number) ?? 0;
-    if (currRev !== input.expectedRevision) {
-      throw new AppError(
-        "CONFLICT",
-        "Quiz was updated concurrently. Refresh and retry.",
-      );
+  if (toInsert.length > 0) {
+    const { error: insErr } = await supabase
+      .from("quiz_draft_questions")
+      .insert(toInsert);
+    if (insErr) {
+      throw new AppError("SERVICE_UNAVAILABLE", "Could not save questions");
     }
-    const rev = currRev + 1;
-    tx.update(ref, {
-      draftQuestionCount: validated.length,
-      revision: rev,
-      updatedAt: Timestamp.now(),
-    });
-    return rev;
-  });
+  }
 
-  return { revision: nextRevision, count: validated.length };
+  const nextRevision = quizData.revision + 1;
+  const { error: updErr } = await supabase
+    .from("quizzes")
+    .update({
+      draft_question_count: validated.length,
+      revision: nextRevision,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", quizId);
+  if (updErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not update quiz metadata");
+  }
+
+  return { revision: nextRevision, questionCount: validated.length };
 }
 
 export async function publishQuizVersion(
@@ -559,101 +576,104 @@ export async function publishQuizVersion(
   ownerUid: string,
   expectedRevision: number,
 ): Promise<{ versionId: string; revision: number; questionCount: number }> {
-  const { ref, data } = await requireOwnedQuiz(quizId, ownerUid);
-  if ((data.revision ?? 0) !== expectedRevision) {
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  if (quizData.revision !== expectedRevision) {
     throw new AppError(
       "CONFLICT",
-      "Quiz was modified. Refresh before publishing.",
+      "Quiz was modified elsewhere. Refresh and publish again.",
     );
   }
+  if (quizData.status === "archived") {
+    throw new AppError("QUIZ_CLOSED", "Archived quizzes cannot be published");
+  }
 
-  const settings = quizSettingsSchema.parse(data.settings ?? {});
-  const draftSnap = await ref
-    .collection("draftQuestions")
-    .orderBy("order", "asc")
-    .get();
+  const supabase = getSupabaseAdmin();
+  const { data: draftRows, error: dErr } = await supabase
+    .from("quiz_draft_questions")
+    .select("*")
+    .eq("quiz_id", quizId)
+    .order("sort_order", { ascending: true });
 
-  if (draftSnap.empty) {
+  if (dErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load draft questions");
+  }
+  if (!draftRows || draftRows.length === 0) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Add at least one question before publishing.",
+      "Add or import at least 1 question before publishing.",
     );
   }
 
-  const versionRef = ref.collection("versions").doc();
-  const orderedQuestionIds: string[] = [];
-  const canonicalPayload: unknown[] = [];
-  const ops: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
+  const settings = quizSettingsSchema.parse(quizData.settings ?? {});
+  const versionId = nanoid(16);
+  const now = new Date().toISOString();
 
-  for (let i = 0; i < draftSnap.docs.length; i++) {
-    const q = draftSnap.docs[i].data();
-    const qRef = versionRef.collection("questions").doc();
-    const resolvedDuration =
-      typeof q.durationSec === "number"
-        ? q.durationSec
-        : settings.defaultDurationSec;
-    const resolvedPoints =
-      typeof q.points === "number" ? q.points : settings.defaultPoints;
+  const snapshotQuestions = draftRows.map((d, idx) => ({
+    version_id: versionId,
+    id: d.id as string,
+    quiz_id: quizId,
+    sort_order: idx,
+    prompt: d.prompt as string,
+    options: d.options as QuestionInput["options"],
+    correct_option_id: d.correct_option_id as QuestionInput["correctOptionId"],
+    duration_sec: (d.duration_sec as number | null) ?? settings.defaultDurationSec,
+    points: (d.points as number | null) ?? settings.defaultPoints,
+    explanation: (d.explanation as string | null) ?? null,
+  }));
 
-    const record = {
-      order: i,
-      prompt: q.prompt as string,
-      options: q.options as QuestionInput["options"],
-      correctOptionId: q.correctOptionId as QuestionInput["correctOptionId"],
-      durationSec: resolvedDuration,
-      points: resolvedPoints,
-      explanation: (q.explanation as string | null) ?? null,
-    };
-
-    orderedQuestionIds.push(qRef.id);
-    canonicalPayload.push(record);
-    ops.push((batch) => batch.set(qRef, record));
-  }
-
+  const orderedQuestionIds = snapshotQuestions.map((q) => q.id);
   const contentHash = crypto
     .createHash("sha256")
-    .update(JSON.stringify(canonicalPayload))
+    .update(JSON.stringify(snapshotQuestions))
     .digest("hex");
 
-  const now = Timestamp.now();
-
-  try {
-    await commitInBatches(ops);
-    await versionRef.set({
-      questionCount: orderedQuestionIds.length,
-      orderedQuestionIds,
-      contentHash,
-      publishedAt: now,
-      createdBy: ownerUid,
-    });
-  } catch {
-    // Clean up failed staging documents without touching currentVersionId
-    await adminDb.recursiveDelete(versionRef).catch(() => {});
-    throw new AppError("SERVICE_UNAVAILABLE", "Failed to publish quiz version");
+  const { error: vErr } = await supabase.from("quiz_versions").insert({
+    id: versionId,
+    quiz_id: quizId,
+    question_count: snapshotQuestions.length,
+    ordered_question_ids: orderedQuestionIds,
+    content_hash: contentHash,
+    created_by: ownerUid,
+    published_at: now,
+  });
+  if (vErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not publish version");
   }
 
-  const nextRevision = await adminDb.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const currRev = (snap.data()?.revision as number) ?? 0;
-    if (currRev !== expectedRevision) {
-      throw new AppError(
-        "CONFLICT",
-        "Quiz changed during publish. Please retry.",
-      );
-    }
-    const rev = currRev + 1;
-    tx.update(ref, {
+  const { error: qErr } = await supabase
+    .from("quiz_version_questions")
+    .insert(snapshotQuestions);
+  if (qErr) {
+    await supabase.from("quiz_versions").delete().eq("id", versionId);
+    throw new AppError(
+      "SERVICE_UNAVAILABLE",
+      "Could not snapshot version questions",
+    );
+  }
+
+  const nextRevision = quizData.revision + 1;
+  const { error: uErr } = await supabase
+    .from("quizzes")
+    .update({
       status: "published",
-      currentVersionId: versionRef.id,
-      revision: rev,
-      updatedAt: Timestamp.now(),
-    });
-    return rev;
-  });
+      current_version_id: versionId,
+      revision: nextRevision,
+      updated_at: now,
+    })
+    .eq("id", quizId)
+    .eq("revision", expectedRevision);
+
+  if (uErr) {
+    await supabase.from("quiz_versions").delete().eq("id", versionId);
+    throw new AppError(
+      "CONFLICT",
+      "Quiz was modified elsewhere. Refresh and publish again.",
+    );
+  }
 
   return {
-    versionId: versionRef.id,
+    versionId,
     revision: nextRevision,
-    questionCount: orderedQuestionIds.length,
+    questionCount: snapshotQuestions.length,
   };
 }

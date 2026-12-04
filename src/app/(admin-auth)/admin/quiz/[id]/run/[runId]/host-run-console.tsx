@@ -114,11 +114,16 @@ export function HostRunConsole({
   }, [quizId, runId]);
 
   useEffect(() => {
+    if (run.state === "ended" || run.state === "cancelled") {
+      return;
+    }
     const interval = setInterval(() => {
-      void refresh();
-    }, 3000);
+      if (document.visibilityState === "visible") {
+        void refresh();
+      }
+    }, 12000);
     return () => clearInterval(interval);
-  }, [refresh]);
+  }, [refresh, run.state]);
 
   async function sendControl(action: ControlAction, mode?: LeaderboardMode) {
     setBusyAction(action + (mode ?? ""));
@@ -248,6 +253,14 @@ export function HostRunConsole({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void refresh()}
+              className="cursor-pointer"
+            >
+              Refresh
+            </Button>
             <Link href={`/admin/quiz/${quizId}/qr?runId=${runId}`}>
               <Button variant="outline" size="sm" className="cursor-pointer">
                 QR Code

@@ -45,6 +45,7 @@ interface MeResponse {
   } | null;
   selfPacedCompleted?: boolean;
   selfPacedQuestion?: SanitizedQuestion | null;
+  hostPacedQuestion?: SanitizedQuestion | null;
 }
 
 export function QuizPlayShell({
@@ -54,7 +55,7 @@ export function QuizPlayShell({
   quizId: string;
   runId: string;
 }) {
-  const { user, loading: authLoading } = useAuth();
+  const { getIdToken, loading: authLoading } = useAuth(runId);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
@@ -64,18 +65,14 @@ export function QuizPlayShell({
   const [selfPacedCompleted, setSelfPacedCompleted] = useState(false);
 
   const loadMe = useCallback(async () => {
-    if (!user) {
-      setCheckingSession(false);
-      setSessionError(
-        "Session not found. Please scan the quiz QR code again.",
-      );
-      return;
-    }
-
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await getIdToken();
+      const headers: Record<string, string> = {};
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
       const res = await fetch(`/api/quiz/${quizId}/${runId}/me`, {
-        headers: { Authorization: `Bearer ${idToken}` },
+        headers,
         cache: "no-store",
       });
       if (!res.ok) {
@@ -99,7 +96,7 @@ export function QuizPlayShell({
     } finally {
       setCheckingSession(false);
     }
-  }, [user, quizId, runId]);
+  }, [getIdToken, quizId, runId]);
 
   useEffect(() => {
     if (!authLoading) {
@@ -199,7 +196,12 @@ export function QuizPlayShell({
   const qCount = view?.questionCount ?? me.state.questionCount;
   const leaderboardMode = view?.leaderboardMode ?? me.state.leaderboardMode;
   const showCorrectness = view?.showCorrectness ?? me.state.showCorrectness;
-  const activeQuestion = isSelfPaced ? selfPacedQuestion : hostPacedQuestion;
+  const activeQuestion = isSelfPaced
+    ? selfPacedQuestion
+    : (hostPacedQuestion ??
+      (me.hostPacedQuestion && me.hostPacedQuestion.roundId === activeRoundId
+        ? me.hostPacedQuestion
+        : null));
 
   return (
     <div className="min-h-dvh bg-background flex flex-col">

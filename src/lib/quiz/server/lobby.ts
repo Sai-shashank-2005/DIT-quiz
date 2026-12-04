@@ -1,25 +1,25 @@
 import "server-only";
-import { Timestamp } from "firebase-admin/firestore";
 import { nanoid } from "nanoid";
-import { adminDb } from "@/lib/firebase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   TEAM_NUMBERS,
   buildDefaultTeamNames,
   quizSettingsSchema,
+  type ApiErrorCode,
   type OptionId,
   type QuizSettings,
 } from "@/lib/quiz/schemas";
 import { AppError } from "@/lib/quiz/server/http";
-import { requireOwnedQuiz, serializeTimestamp } from "@/lib/quiz/server/quizzes";
+import {
+  requireOwnedQuiz,
+  serializeTimestamp,
+} from "@/lib/quiz/server/quizzes";
 import {
   buildJoinUrl,
   generateJoinToken,
   hashJoinToken,
 } from "@/lib/quiz/server/tokens";
-import {
-  getOrAdvanceSelfPacedQuestion,
-  shuffleQuestionIds,
-} from "@/lib/quiz/server/self-paced";
+import { getOrAdvanceSelfPacedQuestion } from "@/lib/quiz/server/self-paced";
 
 export const MAX_STUDENTS_PER_RUN = 500;
 const LOBBY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
@@ -30,110 +30,117 @@ export async function createQuizRun(
   versionId: string,
   originFallback?: string,
 ): Promise<{ runId: string; joinUrl: string }> {
-  const { ref: quizRef, data: quizData } = await requireOwnedQuiz(
-    quizId,
-    ownerUid,
-  );
-  const versionRef = quizRef.collection("versions").doc(versionId);
-  const versionSnap = await versionRef.get();
-  if (!versionSnap.exists) {
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
+
+  const { data: versionRow, error: vErr } = await supabase
+    .from("quiz_versions")
+    .select("question_count")
+    .eq("id", versionId)
+    .eq("quiz_id", quizId)
+    .maybeSingle();
+
+  if (vErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not read quiz version");
+  }
+  if (!versionRow) {
     throw new AppError("NOT_FOUND", "Published quiz version not found");
   }
-  const versionData = versionSnap.data()!;
-  const questionCount = (versionData.questionCount as number) ?? 0;
+  const questionCount = (versionRow.question_count as number) ?? 0;
   if (questionCount <= 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Published version has no questions",
-    );
+    throw new AppError("VALIDATION_ERROR", "Published version has no questions");
   }
 
   const settings = quizSettingsSchema.parse(quizData.settings ?? {});
   const token = generateJoinToken();
   const tokenHash = hashJoinToken(token);
   const joinUrl = buildJoinUrl(token, originFallback);
+  const runId = nanoid(16);
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + LOBBY_TOKEN_TTL_MS).toISOString();
 
-  const runRef = quizRef.collection("runs").doc();
-  const tokenRef = adminDb.collection("quizJoinTokens").doc(tokenHash);
-  const viewRef = adminDb.collection("quizViews").doc(runRef.id);
-  const boardRef = adminDb.collection("quizPublicBoards").doc(runRef.id);
-  const auditRef = runRef.collection("audit").doc();
-
-  const now = Timestamp.now();
-  const expiresAt = Timestamp.fromMillis(now.toMillis() + LOBBY_TOKEN_TTL_MS);
-
-  const batch = adminDb.batch();
-  batch.set(runRef, {
-    quizId,
-    versionId,
+  const { error: runErr } = await supabase.from("quiz_runs").insert({
+    id: runId,
+    quiz_id: quizId,
+    version_id: versionId,
     state: "lobby",
     revision: 0,
-    questionIndex: -1,
-    questionCount,
-    activeRoundId: null,
-    opensAt: null,
-    closesAt: null,
-    startedAt: null,
-    endedAt: null,
-    rosterLocked: false,
-    enrolledCount: 0,
-    settingsSnapshot: settings,
-    leaderboardMode: "hidden",
-    publicationRevision: 0,
-    activeTokenHash: tokenHash,
-    adminJoinUrl: joinUrl,
-    createdBy: ownerUid,
-    createdAt: now,
+    question_index: -1,
+    question_count: questionCount,
+    active_round_id: null,
+    opens_at: null,
+    closes_at: null,
+    started_at: null,
+    ended_at: null,
+    roster_locked: false,
+    settings_snapshot: settings,
+    leaderboard_mode: "hidden",
+    publication_revision: 0,
+    active_token_hash: tokenHash,
+    admin_join_url: joinUrl,
+    created_by: ownerUid,
+    created_at: now,
   });
 
-  batch.set(tokenRef, {
-    quizId,
-    runId: runRef.id,
-    expiresAt,
-    revokedAt: null,
-    createdAt: now,
-  });
+  if (runErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not create quiz run");
+  }
 
-  batch.set(viewRef, {
-    quizId,
-    title: quizData.title as string,
-    state: "lobby",
-    revision: 0,
-    questionIndex: -1,
-    questionCount,
-    opensAt: null,
-    closesAt: null,
-    activeRoundId: null,
-    leaderboardMode: "hidden",
-    rankingMode: settings.rankingMode,
-    showCorrectness: settings.showCorrectness,
-    pacingMode: settings.pacingMode,
-    scoringMode: settings.scoringMode,
-    teamNames: buildDefaultTeamNames(settings.teamNames),
-  });
+  const teamNames = buildDefaultTeamNames(settings.teamNames);
+  const [tokRes, viewRes, boardRes, auditRes] = await Promise.all([
+    supabase.from("quiz_join_tokens").insert({
+      token_hash: tokenHash,
+      quiz_id: quizId,
+      run_id: runId,
+      expires_at: expiresAt,
+      revoked_at: null,
+      created_at: now,
+    }),
+    supabase.from("quiz_views").insert({
+      run_id: runId,
+      quiz_id: quizId,
+      title: quizData.title,
+      state: "lobby",
+      revision: 0,
+      question_index: -1,
+      question_count: questionCount,
+      opens_at: null,
+      closes_at: null,
+      active_round_id: null,
+      leaderboard_mode: "hidden",
+      ranking_mode: settings.rankingMode,
+      show_correctness: settings.showCorrectness,
+      pacing_mode: settings.pacingMode,
+      scoring_mode: settings.scoringMode,
+      team_names: teamNames,
+    }),
+    supabase.from("quiz_public_boards").insert({
+      run_id: runId,
+      quiz_id: quizId,
+      title: quizData.title,
+      mode: "hidden",
+      ranking_mode: settings.rankingMode,
+      published_revision: 0,
+      updated_at: now,
+      individuals: [],
+      teams: [],
+    }),
+    supabase.from("quiz_audit_logs").insert({
+      run_id: runId,
+      actor_uid: ownerUid,
+      action: "createRun",
+      revision: 0,
+      metadata: { versionId },
+      created_at: now,
+    }),
+  ]);
 
-  batch.set(boardRef, {
-    quizId,
-    title: quizData.title as string,
-    mode: "hidden",
-    rankingMode: settings.rankingMode,
-    publishedRevision: 0,
-    updatedAt: now,
-    individuals: [],
-    teams: [],
-  });
+  if (tokRes.error || viewRes.error || boardRes.error || auditRes.error) {
+    await supabase.from("quiz_runs").delete().eq("id", runId);
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not initialize quiz lobby");
+  }
 
-  batch.set(auditRef, {
-    actorUid: ownerUid,
-    action: "createRun",
-    revision: 0,
-    at: now,
-    metadata: { versionId },
-  });
-
-  await batch.commit();
-
-  return { runId: runRef.id, joinUrl };
+  return { runId, joinUrl };
 }
 
 export async function rotateRunJoinToken(
@@ -142,58 +149,74 @@ export async function rotateRunJoinToken(
   ownerUid: string,
   originFallback?: string,
 ): Promise<{ joinUrl: string }> {
-  const { ref: quizRef } = await requireOwnedQuiz(quizId, ownerUid);
-  const runRef = quizRef.collection("runs").doc(runId);
+  await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
+
+  const { data: runRow, error: rErr } = await supabase
+    .from("quiz_runs")
+    .select("*")
+    .eq("id", runId)
+    .eq("quiz_id", quizId)
+    .maybeSingle();
+
+  if (rErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load quiz run");
+  }
+  if (!runRow) {
+    throw new AppError("NOT_FOUND", "Quiz run not found");
+  }
+  if (runRow.state !== "lobby") {
+    throw new AppError(
+      "QUIZ_CLOSED",
+      "Join token can only be rotated while in lobby",
+    );
+  }
 
   const nextToken = generateJoinToken();
   const nextHash = hashJoinToken(nextToken);
   const joinUrl = buildJoinUrl(nextToken, originFallback);
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + LOBBY_TOKEN_TTL_MS).toISOString();
+  const prevHash = (runRow.active_token_hash as string | null) ?? null;
 
-  await adminDb.runTransaction(async (tx) => {
-    const runSnap = await tx.get(runRef);
-    if (!runSnap.exists) {
-      throw new AppError("NOT_FOUND", "Quiz run not found");
-    }
-    const runData = runSnap.data()!;
-    if (runData.state !== "lobby") {
-      throw new AppError(
-        "QUIZ_CLOSED",
-        "Join token can only be rotated while in lobby",
-      );
-    }
+  if (prevHash) {
+    await supabase
+      .from("quiz_join_tokens")
+      .update({ revoked_at: now })
+      .eq("token_hash", prevHash);
+  }
 
-    const now = Timestamp.now();
-    const prevHash = runData.activeTokenHash as string | undefined;
-    if (prevHash) {
-      const prevTokenRef = adminDb.collection("quizJoinTokens").doc(prevHash);
-      tx.update(prevTokenRef, { revokedAt: now });
-    }
+  const { error: insErr } = await supabase.from("quiz_join_tokens").insert({
+    token_hash: nextHash,
+    quiz_id: quizId,
+    run_id: runId,
+    expires_at: expiresAt,
+    revoked_at: null,
+    created_at: now,
+  });
+  if (insErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not rotate join token");
+  }
 
-    const newTokenRef = adminDb.collection("quizJoinTokens").doc(nextHash);
-    tx.set(newTokenRef, {
-      quizId,
-      runId,
-      expiresAt: Timestamp.fromMillis(now.toMillis() + LOBBY_TOKEN_TTL_MS),
-      revokedAt: null,
-      createdAt: now,
-    });
-
-    const nextRev = ((runData.revision as number) ?? 0) + 1;
-    tx.update(runRef, {
-      activeTokenHash: nextHash,
-      adminJoinUrl: joinUrl,
-      revision: nextRev,
-    });
-
-    const auditRef = runRef.collection("audit").doc();
-    tx.set(auditRef, {
-      actorUid: ownerUid,
+  const nextRev = ((runRow.revision as number) ?? 0) + 1;
+  await Promise.all([
+    supabase
+      .from("quiz_runs")
+      .update({
+        active_token_hash: nextHash,
+        admin_join_url: joinUrl,
+        revision: nextRev,
+      })
+      .eq("id", runId),
+    supabase.from("quiz_audit_logs").insert({
+      run_id: runId,
+      actor_uid: ownerUid,
       action: "rotateToken",
       revision: nextRev,
-      at: now,
       metadata: {},
-    });
-  });
+      created_at: now,
+    }),
+  ]);
 
   return { joinUrl };
 }
@@ -219,44 +242,45 @@ export async function getJoinMetadataByToken(
     return { valid: false, reason: "Invalid QR join link." };
   }
 
+  const supabase = getSupabaseAdmin();
   const tokenHash = hashJoinToken(token);
-  const tokenSnap = await adminDb
-    .collection("quizJoinTokens")
-    .doc(tokenHash)
-    .get();
+  const { data: tokenRow, error: tErr } = await supabase
+    .from("quiz_join_tokens")
+    .select("*")
+    .eq("token_hash", tokenHash)
+    .maybeSingle();
 
-  if (!tokenSnap.exists) {
+  if (tErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Database temporarily unavailable");
+  }
+  if (!tokenRow) {
     return { valid: false, reason: "This join link is invalid." };
   }
-
-  const tokenData = tokenSnap.data()!;
-  if (tokenData.revokedAt) {
+  if (tokenRow.revoked_at) {
     return { valid: false, reason: "This join link has been revoked." };
   }
-  const expiresAt = tokenData.expiresAt as Timestamp;
-  if (expiresAt.toMillis() < Date.now()) {
+  if (new Date(tokenRow.expires_at as string).getTime() < Date.now()) {
     return { valid: false, reason: "This join link has expired." };
   }
 
-  const quizId = tokenData.quizId as string;
-  const runId = tokenData.runId as string;
+  const quizId = tokenRow.quiz_id as string;
+  const runId = tokenRow.run_id as string;
 
-  const [quizSnap, runSnap] = await Promise.all([
-    adminDb.collection("quizzes").doc(quizId).get(),
-    adminDb
-      .collection("quizzes")
-      .doc(quizId)
-      .collection("runs")
-      .doc(runId)
-      .get(),
+  const [{ data: quizRow }, { data: runRow }] = await Promise.all([
+    supabase.from("quizzes").select("title, settings").eq("id", quizId).maybeSingle(),
+    supabase
+      .from("quiz_runs")
+      .select("state, roster_locked, settings_snapshot")
+      .eq("id", runId)
+      .eq("quiz_id", quizId)
+      .maybeSingle(),
   ]);
 
-  if (!quizSnap.exists || !runSnap.exists) {
+  if (!quizRow || !runRow) {
     return { valid: false, reason: "Quiz session not found." };
   }
 
-  const runData = runSnap.data()!;
-  if (runData.state !== "lobby" || runData.rosterLocked === true) {
+  if (runRow.state !== "lobby" || runRow.roster_locked === true) {
     return {
       valid: false,
       reason: "Lobby is closed. The quiz has already started or ended.",
@@ -264,14 +288,14 @@ export async function getJoinMetadataByToken(
   }
 
   const settings = quizSettingsSchema.parse(
-    runData.settingsSnapshot ?? quizSnap.data()!.settings ?? {},
+    runRow.settings_snapshot ?? quizRow.settings ?? {},
   );
 
   return {
     valid: true,
     quizId,
     runId,
-    quizTitle: quizSnap.data()!.title as string,
+    quizTitle: quizRow.title as string,
     teamNames: buildDefaultTeamNames(settings.teamNames),
     defaultDurationSec: settings.defaultDurationSec,
     defaultPoints: settings.defaultPoints,
@@ -290,131 +314,44 @@ export async function joinQuizWithToken(
     acknowledgedRules: true;
   },
 ): Promise<{ quizId: string; runId: string; publicStudentId: string }> {
+  const supabase = getSupabaseAdmin();
   const tokenHash = hashJoinToken(input.token);
-  const tokenRef = adminDb.collection("quizJoinTokens").doc(tokenHash);
+  const publicStudentId = nanoid(10);
 
-  // Pre-check roster count outside the transaction so concurrent joins do not
-  // contend on a single run document counter.
-  const preTokenSnap = await tokenRef.get();
-  if (!preTokenSnap.exists) {
-    throw new AppError("NOT_FOUND", "Invalid join link");
+  const { data, error } = await supabase.rpc("rpc_join_quiz_with_token", {
+    p_token_hash: tokenHash,
+    p_uid: uid,
+    p_public_student_id: publicStudentId,
+    p_display_name: input.displayName,
+    p_team_number: input.teamNumber,
+    p_max_students: MAX_STUDENTS_PER_RUN,
+  });
+
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not join quiz lobby");
   }
-  const preTokenData = preTokenSnap.data()!;
-  const preRunRef = adminDb
-    .collection("quizzes")
-    .doc(preTokenData.quizId as string)
-    .collection("runs")
-    .doc(preTokenData.runId as string);
-  const preCountSnap = await preRunRef.collection("students").count().get();
-  if (preCountSnap.data().count >= MAX_STUDENTS_PER_RUN) {
+
+  const res = data as {
+    ok: boolean;
+    code?: ApiErrorCode;
+    message?: string;
+    quizId?: string;
+    runId?: string;
+    publicStudentId?: string;
+  };
+
+  if (!res.ok || !res.quizId || !res.runId || !res.publicStudentId) {
     throw new AppError(
-      "CONFLICT",
-      "Quiz lobby has reached maximum student capacity",
+      res.code ?? "CONFLICT",
+      res.message ?? "Could not join quiz lobby",
     );
   }
 
-  return adminDb.runTransaction(async (tx) => {
-    const tokenSnap = await tx.get(tokenRef);
-    if (!tokenSnap.exists) {
-      throw new AppError("NOT_FOUND", "Invalid join link");
-    }
-    const tokenData = tokenSnap.data()!;
-    const quizId = tokenData.quizId as string;
-    const runId = tokenData.runId as string;
-
-    const runRef = adminDb
-      .collection("quizzes")
-      .doc(quizId)
-      .collection("runs")
-      .doc(runId);
-    const studentRef = runRef.collection("students").doc(uid);
-    const statsRef = runRef.collection("studentStats").doc(uid);
-
-    const [runSnap, studentSnap] = await Promise.all([
-      tx.get(runRef),
-      tx.get(studentRef),
-    ]);
-
-    if (!runSnap.exists) {
-      throw new AppError("NOT_FOUND", "Quiz run not found");
-    }
-
-    if (studentSnap.exists) {
-      const existing = studentSnap.data()!;
-      if (existing.status === "removed") {
-        throw new AppError(
-          "FORBIDDEN",
-          "You were removed from this quiz session",
-        );
-      }
-      return {
-        quizId,
-        runId,
-        publicStudentId: existing.publicStudentId as string,
-      };
-    }
-
-    if (tokenData.revokedAt) {
-      throw new AppError("QUIZ_CLOSED", "This join link has been revoked");
-    }
-    const expiresAt = tokenData.expiresAt as Timestamp;
-    if (expiresAt.toMillis() < Date.now()) {
-      throw new AppError("QUIZ_CLOSED", "This join link has expired");
-    }
-
-    const runData = runSnap.data()!;
-    if (runData.state !== "lobby" || runData.rosterLocked === true) {
-      throw new AppError(
-        "QUIZ_CLOSED",
-        "Lobby is closed; joining is no longer permitted",
-      );
-    }
-
-    const settings = quizSettingsSchema.parse(runData.settingsSnapshot ?? {});
-    let questionOrder: string[] | undefined;
-    if (settings.pacingMode === "self_paced") {
-      const versionRef = adminDb
-        .collection("quizzes")
-        .doc(quizId)
-        .collection("versions")
-        .doc(runData.versionId as string);
-      const versionSnap = await tx.get(versionRef);
-      const orderedIds =
-        (versionSnap.data()?.orderedQuestionIds as string[]) ?? [];
-      questionOrder = shuffleQuestionIds(orderedIds);
-    }
-
-    const now = Timestamp.now();
-    const publicStudentId = nanoid(10);
-
-    tx.set(studentRef, {
-      displayName: input.displayName,
-      teamNumber: input.teamNumber,
-      joinedAt: now,
-      status: "active",
-      publicStudentId,
-      acknowledgedRules: true,
-      ...(questionOrder
-        ? {
-            questionOrder,
-            currentStepIndex: 0,
-            currentStepOpensAt: null,
-            currentStepClosesAt: null,
-            completedAt: null,
-          }
-        : {}),
-    });
-
-    tx.set(statsRef, {
-      totalPoints: 0,
-      correctCount: 0,
-      answeredCount: 0,
-      teamNumber: input.teamNumber,
-      updatedAt: now,
-    });
-
-    return { quizId, runId, publicStudentId };
-  });
+  return {
+    quizId: res.quizId,
+    runId: res.runId,
+    publicStudentId: res.publicStudentId,
+  };
 }
 
 export async function getRunRoster(
@@ -422,39 +359,52 @@ export async function getRunRoster(
   runId: string,
   ownerUid: string,
 ) {
-  const { ref: quizRef } = await requireOwnedQuiz(quizId, ownerUid);
-  const runRef = quizRef.collection("runs").doc(runId);
-  const runSnap = await runRef.get();
-  if (!runSnap.exists) {
+  await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
+
+  const { data: runRow } = await supabase
+    .from("quiz_runs")
+    .select("id")
+    .eq("id", runId)
+    .eq("quiz_id", quizId)
+    .maybeSingle();
+
+  if (!runRow) {
     throw new AppError("NOT_FOUND", "Quiz run not found");
   }
 
-  const studentsSnap = await runRef
-    .collection("students")
-    .orderBy("joinedAt", "asc")
-    .get();
+  const { data: studentRows, error } = await supabase
+    .from("quiz_run_students")
+    .select(
+      "uid, display_name, team_number, status, public_student_id, joined_at, current_step_index, completed_at",
+    )
+    .eq("run_id", runId)
+    .order("joined_at", { ascending: true });
+
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load student roster");
+  }
 
   const teamCounts: Record<string, number> = {};
   for (const num of TEAM_NUMBERS) {
     teamCounts[String(num)] = 0;
   }
 
-  const students = studentsSnap.docs.map((doc) => {
-    const s = doc.data();
+  const students = (studentRows ?? []).map((s) => {
     if (s.status === "active") {
-      const key = String(s.teamNumber);
+      const key = String(s.team_number);
       teamCounts[key] = (teamCounts[key] ?? 0) + 1;
     }
     return {
-      uid: doc.id,
-      displayName: s.displayName as string,
-      teamNumber: s.teamNumber as number,
+      uid: s.uid as string,
+      displayName: s.display_name as string,
+      teamNumber: s.team_number as number,
       status: s.status as "active" | "removed",
-      publicStudentId: s.publicStudentId as string,
-      joinedAt: serializeTimestamp(s.joinedAt),
+      publicStudentId: s.public_student_id as string,
+      joinedAt: serializeTimestamp(s.joined_at),
       currentStepIndex:
-        typeof s.currentStepIndex === "number" ? s.currentStepIndex : 0,
-      completed: Boolean(s.completedAt),
+        typeof s.current_step_index === "number" ? s.current_step_index : 0,
+      completed: Boolean(s.completed_at),
     };
   });
 
@@ -472,88 +422,99 @@ export async function patchRosterStudent(
     status?: "active" | "removed";
   },
 ) {
-  const { ref: quizRef } = await requireOwnedQuiz(quizId, ownerUid);
-  const runRef = quizRef.collection("runs").doc(runId);
-  const studentRef = runRef.collection("students").doc(targetUid);
-  const statsRef = runRef.collection("studentStats").doc(targetUid);
+  await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
 
-  await adminDb.runTransaction(async (tx) => {
-    const [runSnap, studentSnap] = await Promise.all([
-      tx.get(runRef),
-      tx.get(studentRef),
-    ]);
-    if (!runSnap.exists) throw new AppError("NOT_FOUND", "Run not found");
-    if (!studentSnap.exists)
-      throw new AppError("NOT_FOUND", "Student not found");
+  const [{ data: runRow }, { data: studentRow }] = await Promise.all([
+    supabase
+      .from("quiz_runs")
+      .select("state, revision")
+      .eq("id", runId)
+      .eq("quiz_id", quizId)
+      .maybeSingle(),
+    supabase
+      .from("quiz_run_students")
+      .select("public_student_id")
+      .eq("run_id", runId)
+      .eq("uid", targetUid)
+      .maybeSingle(),
+  ]);
 
-    const runData = runSnap.data()!;
-    if (runData.state !== "lobby") {
-      throw new AppError(
-        "QUIZ_CLOSED",
-        "Roster edits are only allowed while in lobby",
-      );
-    }
+  if (!runRow) throw new AppError("NOT_FOUND", "Run not found");
+  if (!studentRow) throw new AppError("NOT_FOUND", "Student not found");
+  if (runRow.state !== "lobby") {
+    throw new AppError(
+      "QUIZ_CLOSED",
+      "Roster edits are only allowed while in lobby",
+    );
+  }
 
-    const updates: Record<string, unknown> = {};
-    if (patch.displayName !== undefined) updates.displayName = patch.displayName;
-    if (patch.teamNumber !== undefined) updates.teamNumber = patch.teamNumber;
-    if (patch.status !== undefined) updates.status = patch.status;
+  const updates: Record<string, unknown> = {};
+  if (patch.displayName !== undefined) updates.display_name = patch.displayName;
+  if (patch.teamNumber !== undefined) {
+    updates.team_number = patch.teamNumber;
+    updates.stats_updated_at = new Date().toISOString();
+  }
+  if (patch.status !== undefined) updates.status = patch.status;
 
-    tx.update(studentRef, updates);
-    if (patch.teamNumber !== undefined) {
-      tx.update(statsRef, {
-        teamNumber: patch.teamNumber,
-        updatedAt: Timestamp.now(),
-      });
-    }
+  const { error } = await supabase
+    .from("quiz_run_students")
+    .update(updates)
+    .eq("run_id", runId)
+    .eq("uid", targetUid);
 
-    const auditRef = runRef.collection("audit").doc();
-    tx.set(auditRef, {
-      actorUid: ownerUid,
-      action: "updateRosterStudent",
-      revision: (runData.revision as number) ?? 0,
-      at: Timestamp.now(),
-      metadata: {
-        publicStudentId: studentSnap.data()!.publicStudentId,
-        teamNumber: patch.teamNumber ?? null,
-        status: patch.status ?? null,
-      },
-    });
+  if (error) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not update student");
+  }
+
+  await supabase.from("quiz_audit_logs").insert({
+    run_id: runId,
+    actor_uid: ownerUid,
+    action: "updateRosterStudent",
+    revision: (runRow.revision as number) ?? 0,
+    metadata: {
+      publicStudentId: studentRow.public_student_id,
+      teamNumber: patch.teamNumber ?? null,
+      status: patch.status ?? null,
+    },
+    created_at: new Date().toISOString(),
   });
 
   return { ok: true };
 }
 
 export async function getStudentMe(quizId: string, runId: string, uid: string) {
-  const runRef = adminDb
-    .collection("quizzes")
-    .doc(quizId)
-    .collection("runs")
-    .doc(runId);
-  const studentRef = runRef.collection("students").doc(uid);
-  const viewRef = adminDb.collection("quizViews").doc(runId);
+  const supabase = getSupabaseAdmin();
 
-  const [studentSnap, viewSnap] = await Promise.all([
-    studentRef.get(),
-    viewRef.get(),
+  const [{ data: student }, { data: view }] = await Promise.all([
+    supabase
+      .from("quiz_run_students")
+      .select("*")
+      .eq("run_id", runId)
+      .eq("uid", uid)
+      .maybeSingle(),
+    supabase
+      .from("quiz_views")
+      .select("*")
+      .eq("run_id", runId)
+      .eq("quiz_id", quizId)
+      .maybeSingle(),
   ]);
 
-  if (!studentSnap.exists || studentSnap.data()!.status !== "active") {
+  if (!student || student.status !== "active") {
     throw new AppError("FORBIDDEN", "Not enrolled in this quiz session");
   }
-  if (!viewSnap.exists) {
+  if (!view) {
     throw new AppError("NOT_FOUND", "Quiz session view not found");
   }
 
-  const student = studentSnap.data()!;
-  const view = viewSnap.data()!;
-  const activeRoundId = (view.activeRoundId as string | null) ?? null;
+  const activeRoundId = (view.active_round_id as string | null) ?? null;
   const pacingMode =
-    view.pacingMode === "host_paced" || (!view.pacingMode && activeRoundId)
+    view.pacing_mode === "host_paced" || (!view.pacing_mode && activeRoundId)
       ? "host_paced"
       : "self_paced";
   const scoringMode =
-    view.scoringMode === "fixed" ? "fixed" : "time_weighted";
+    view.scoring_mode === "fixed" ? "fixed" : "time_weighted";
 
   let receipt: {
     roundId: string;
@@ -563,60 +524,80 @@ export async function getStudentMe(quizId: string, runId: string, uid: string) {
   } | null = null;
 
   if (pacingMode === "host_paced" && activeRoundId) {
-    const answerSnap = await runRef
-      .collection("rounds")
-      .doc(activeRoundId)
-      .collection("answers")
-      .doc(uid)
-      .get();
-    if (answerSnap.exists) {
-      const a = answerSnap.data()!;
+    const { data: ans } = await supabase
+      .from("quiz_answers")
+      .select("request_id, selected_option_id, received_at")
+      .eq("run_id", runId)
+      .eq("round_id", activeRoundId)
+      .eq("student_uid", uid)
+      .maybeSingle();
+
+    if (ans) {
       receipt = {
         roundId: activeRoundId,
-        receiptId: a.requestId as string,
-        selectedOptionId: a.selectedOptionId as OptionId,
-        receivedAt: serializeTimestamp(a.receivedAt),
+        receiptId: ans.request_id as string,
+        selectedOptionId: ans.selected_option_id as OptionId,
+        receivedAt: serializeTimestamp(ans.received_at),
       };
     }
   }
 
-  let selfPacedCompleted = Boolean(student.completedAt);
+  let selfPacedCompleted = Boolean(student.completed_at);
   let selfPacedQuestion = null;
+  let hostPacedQuestion = null;
+
   if (pacingMode === "self_paced" && view.state === "question_open") {
     const sp = await getOrAdvanceSelfPacedQuestion(quizId, runId, uid);
     selfPacedCompleted = sp.completed;
     selfPacedQuestion = sp.question;
+  } else if (pacingMode === "host_paced" && view.state === "question_open") {
+    const { data: cq } = await supabase
+      .from("quiz_current_questions")
+      .select("*")
+      .eq("run_id", runId)
+      .maybeSingle();
+    if (cq) {
+      hostPacedQuestion = {
+        roundId: cq.round_id as string,
+        prompt: cq.prompt as string,
+        options: cq.options as Array<{ id: OptionId; text: string }>,
+        index: cq.question_index as number,
+        points: cq.points as number,
+        opensAtMs: Date.parse(cq.opens_at as string),
+        closesAtMs: Date.parse(cq.closes_at as string),
+        revision: cq.revision as number,
+      };
+    }
   }
 
+  const teamNames = (view.team_names as Record<string, string>) ?? {};
   return {
     student: {
-      publicStudentId: student.publicStudentId as string,
-      displayName: student.displayName as string,
-      teamNumber: student.teamNumber as number,
+      publicStudentId: student.public_student_id as string,
+      displayName: student.display_name as string,
+      teamNumber: student.team_number as number,
       teamName:
-        (view.teamNames as Record<string, string> | undefined)?.[
-          String(student.teamNumber)
-        ] ?? `Team ${student.teamNumber}`,
+        teamNames[String(student.team_number)] ??
+        `Team ${student.team_number}`,
     },
     state: {
-      quizId: view.quizId as string,
+      quizId: view.quiz_id as string,
       title: view.title as string,
       state: view.state as string,
       revision: view.revision as number,
-      questionIndex: view.questionIndex as number,
-      questionCount: view.questionCount as number,
-      opensAtMs:
-        view.opensAt instanceof Timestamp ? view.opensAt.toMillis() : null,
-      closesAtMs:
-        view.closesAt instanceof Timestamp ? view.closesAt.toMillis() : null,
+      questionIndex: view.question_index as number,
+      questionCount: view.question_count as number,
+      opensAtMs: view.opens_at ? Date.parse(view.opens_at as string) : null,
+      closesAtMs: view.closes_at ? Date.parse(view.closes_at as string) : null,
       activeRoundId,
-      leaderboardMode: view.leaderboardMode as string,
-      showCorrectness: view.showCorrectness as string,
+      leaderboardMode: view.leaderboard_mode as string,
+      showCorrectness: view.show_correctness as string,
       pacingMode,
       scoringMode,
     },
     receipt,
     selfPacedCompleted,
     selfPacedQuestion,
+    hostPacedQuestion,
   };
 }

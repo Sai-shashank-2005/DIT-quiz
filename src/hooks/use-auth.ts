@@ -1,54 +1,36 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { onIdTokenChanged, type User } from "firebase/auth";
-import { auth, ensureAnonymousStudentAuth } from "@/lib/firebase";
+import { useCallback } from "react";
 
-export function useAuth() {
-  const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [loading, setLoading] = useState(true);
+const TOKEN_PREFIX = "dit_quiz_student_token:";
 
-  useEffect(() => {
-    let active = true;
-    const unsubscribe = onIdTokenChanged(auth, async (nextUser) => {
-      if (!active) return;
-      setUser(nextUser);
-      if (nextUser) {
-        try {
-          const tokenResult = await nextUser.getIdTokenResult();
-          if (active) {
-            setIsAdmin(tokenResult.claims.admin === true);
-          }
-        } catch {
-          if (active) setIsAdmin(false);
-        }
-      } else {
-        setIsAdmin(false);
-      }
-      if (active) setLoading(false);
-    });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
+export function saveStudentToken(runId: string, token: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${TOKEN_PREFIX}${runId}`, token);
+  } catch {
+    // Fallback to httpOnly cookie if storage is restricted
+  }
+}
 
-  const getIdToken = useCallback(async (forceRefresh = false) => {
-    const current = auth.currentUser || (await ensureAnonymousStudentAuth());
-    return current.getIdToken(forceRefresh);
-  }, []);
+export function getStoredStudentToken(runId?: string): string {
+  if (typeof window === "undefined" || !runId) return "";
+  try {
+    return window.localStorage.getItem(`${TOKEN_PREFIX}${runId}`) ?? "";
+  } catch {
+    return "";
+  }
+}
 
-  const ensureAnonymous = useCallback(async () => {
-    return ensureAnonymousStudentAuth();
-  }, []);
+export function useAuth(runId?: string) {
+  const getIdToken = useCallback(async () => {
+    return getStoredStudentToken(runId);
+  }, [runId]);
 
   return {
-    user,
-    loading,
-    isAdmin,
-    isAnonymous: user?.isAnonymous ?? false,
+    user: true as const,
+    loading: false,
+    isAdmin: false,
     getIdToken,
-    ensureAnonymous,
   };
 }

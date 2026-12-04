@@ -2,13 +2,12 @@ import { adminSessionRequestSchema } from "@/lib/quiz/schemas";
 import {
   clearAdminSessionCookie,
   createAdminSessionCookie,
-  getAdminSession,
+  createAdminSessionCookieFromPassword,
   requireOriginCheck,
   setAdminSessionCookie,
 } from "@/lib/quiz/server/auth";
 import { handleApiError, jsonOk, parseJsonBody } from "@/lib/quiz/server/http";
 import { enforceRateLimit, getClientIp } from "@/lib/quiz/server/rate-limit";
-import { adminAuth } from "@/lib/firebase-admin";
 
 export async function POST(request: Request) {
   try {
@@ -20,8 +19,12 @@ export async function POST(request: Request) {
       windowMs: 60_000,
     });
 
-    const { idToken } = await parseJsonBody(request, adminSessionRequestSchema);
-    const sessionCookie = await createAdminSessionCookie(idToken);
+    const body = await parseJsonBody(request, adminSessionRequestSchema);
+    const sessionCookie =
+      "email" in body
+        ? await createAdminSessionCookieFromPassword(body.email, body.password)
+        : await createAdminSessionCookie(body.idToken);
+
     await setAdminSessionCookie(sessionCookie);
 
     return jsonOk({ ok: true });
@@ -33,14 +36,6 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     requireOriginCheck(request);
-    const session = await getAdminSession();
-    if (session) {
-      try {
-        await adminAuth.revokeRefreshTokens(session.uid);
-      } catch {
-        // Best-effort token revocation; always clear local cookie
-      }
-    }
     await clearAdminSessionCookie();
     return jsonOk({ ok: true });
   } catch (err) {

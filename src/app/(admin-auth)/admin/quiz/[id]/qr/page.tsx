@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getAdminSession } from "@/lib/quiz/server/auth";
 import { requireOwnedQuiz } from "@/lib/quiz/server/quizzes";
 import { QuizQRSheet } from "./qr-sheet";
@@ -24,28 +25,35 @@ export default async function QuizQRPage({
   let runState = "lobby";
 
   try {
-    const { ref, data } = await requireOwnedQuiz(id, session.uid);
-    quizTitle = data.title as string;
+    const quizData = await requireOwnedQuiz(id, session.uid);
+    quizTitle = quizData.title;
+    const supabase = getSupabaseAdmin();
 
     if (runId) {
-      const runSnap = await ref.collection("runs").doc(runId).get();
-      if (!runSnap.exists) notFound();
-      const rd = runSnap.data()!;
-      joinUrl = (rd.adminJoinUrl as string) || "";
+      const { data: rd } = await supabase
+        .from("quiz_runs")
+        .select("admin_join_url, state")
+        .eq("id", runId)
+        .eq("quiz_id", id)
+        .maybeSingle();
+      if (!rd) notFound();
+      joinUrl = (rd.admin_join_url as string) || "";
       runState = rd.state as string;
     } else {
-      const latestRuns = await ref
-        .collection("runs")
-        .orderBy("createdAt", "desc")
-        .limit(1)
-        .get();
-      if (latestRuns.empty) {
+      const { data: latestRuns } = await supabase
+        .from("quiz_runs")
+        .select("id, admin_join_url, state")
+        .eq("quiz_id", id)
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      if (!latestRuns || latestRuns.length === 0) {
         redirect(`/admin/quiz/${id}`);
       }
-      const doc = latestRuns.docs[0];
-      runId = doc.id;
-      joinUrl = (doc.data().adminJoinUrl as string) || "";
-      runState = doc.data().state as string;
+      const doc = latestRuns[0];
+      runId = doc.id as string;
+      joinUrl = (doc.admin_join_url as string) || "";
+      runState = doc.state as string;
     }
   } catch {
     notFound();

@@ -1,6 +1,6 @@
 import "server-only";
-import { Timestamp } from "firebase-admin/firestore";
-import { adminDb } from "@/lib/firebase-admin";
+import { nanoid } from "nanoid";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   buildDefaultTeamNames,
   quizSettingsSchema,
@@ -12,8 +12,12 @@ import {
 import { validateRunTransition } from "@/lib/quiz/state-machine";
 import { AppError } from "@/lib/quiz/server/http";
 import { publishLeaderboardSnapshot } from "@/lib/quiz/server/leaderboard";
-import { requireOwnedQuiz, serializeTimestamp } from "@/lib/quiz/server/quizzes";
+import {
+  requireOwnedQuiz,
+  serializeTimestamp,
+} from "@/lib/quiz/server/quizzes";
 import { buildSelfPacedRoundId } from "@/lib/quiz/server/self-paced";
+import { getCachedPublishedVersion } from "@/lib/quiz/server/version-cache";
 
 export async function controlQuizRun(
   quizId: string,
@@ -31,384 +35,357 @@ export async function controlQuizRun(
   leaderboardMode: LeaderboardMode;
   publicationStale?: boolean;
 }> {
-  const { ref: quizRef, data: quizData } = await requireOwnedQuiz(
-    quizId,
-    ownerUid,
-  );
-  const runRef = quizRef.collection("runs").doc(runId);
-  const viewRef = adminDb.collection("quizViews").doc(runId);
-  const currentQuestionRef = viewRef.collection("current").doc("question");
-  const idempotencyRef = runRef
-    .collection("controlRequests")
-    .doc(input.requestId);
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
 
-  const txResult = await adminDb.runTransaction(async (tx) => {
-    const [existingReqSnap, runSnap] = await Promise.all([
-      tx.get(idempotencyRef),
-      tx.get(runRef),
-    ]);
+  // Idempotency check
+  const { data: existingReq } = await supabase
+    .from("quiz_control_requests")
+    .select("*")
+    .eq("run_id", runId)
+    .eq("request_id", input.requestId)
+    .maybeSingle();
 
-    if (existingReqSnap.exists) {
-      const prev = existingReqSnap.data()!;
-      return {
-        idempotentHit: true,
-        revision: prev.revision as number,
-        state: prev.state as RunState,
-        leaderboardMode: prev.leaderboardMode as LeaderboardMode,
-        shouldPublishBoard: false,
-        reconcile: false,
-      };
-    }
-
-    if (!runSnap.exists) {
-      throw new AppError("NOT_FOUND", "Quiz run not found");
-    }
-
-    const runData = runSnap.data()!;
-    const currentState = runData.state as RunState;
-    const currentRevision = (runData.revision as number) ?? 0;
-    const questionIndex = (runData.questionIndex as number) ?? -1;
-    const questionCount = (runData.questionCount as number) ?? 0;
-    let enrolledCount = (runData.enrolledCount as number) ?? 0;
-    const versionId = runData.versionId as string;
-    const currentLeaderboardMode =
-      (runData.leaderboardMode as LeaderboardMode) ?? "hidden";
-    const settings = quizSettingsSchema.parse(
-      runData.settingsSnapshot ?? quizData.settings ?? {},
-    );
-    const isSelfPaced = settings.pacingMode === "self_paced";
-
-    if (
-      isSelfPaced &&
-      (input.action === "closeQuestion" || input.action === "nextQuestion")
-    ) {
-      throw new AppError(
-        "CONFLICT",
-        "Self-paced quizzes advance automatically per student.",
-      );
-    }
-
-    const versionRef = quizRef.collection("versions").doc(versionId);
-    const activeRoundId = (runData.activeRoundId as string | null) ?? null;
-
-    // Perform all reads before writes (including active student check on start)
-    let versionSnap: FirebaseFirestore.DocumentSnapshot | null = null;
-    let activeRoundSnap: FirebaseFirestore.DocumentSnapshot | null = null;
-    if (input.action === "start") {
-      const activeStudentsSnap = await tx.get(
-        runRef.collection("students").where("status", "==", "active").limit(1),
-      );
-      if (!activeStudentsSnap.empty) {
-        enrolledCount = Math.max(enrolledCount, 1);
-      } else {
-        enrolledCount = 0;
-      }
-    }
-
-    const check = validateRunTransition({
-      currentState,
-      action: input.action,
-      currentRevision,
-      expectedRevision: input.expectedRevision,
-      questionIndex,
-      questionCount,
-      enrolledCount,
-      mode: input.mode,
-    });
-
-    if (!check.ok || !check.nextState) {
-      throw new AppError(
-        check.errorCode ?? "CONFLICT",
-        check.errorMessage ?? "Invalid run transition",
-      );
-    }
-
-    if (input.action === "start" || input.action === "nextQuestion") {
-      versionSnap = await tx.get(versionRef);
-    }
-    if (
-      activeRoundId &&
-      (input.action === "closeQuestion" || input.action === "end")
-    ) {
-      activeRoundSnap = await tx.get(
-        runRef.collection("rounds").doc(activeRoundId),
-      );
-    }
-
-    const targetIndex = check.nextQuestionIndex ?? questionIndex;
-    let nextQuestionSnap: FirebaseFirestore.DocumentSnapshot | null = null;
-    const orderedIds =
-      (versionSnap?.data()?.orderedQuestionIds as string[]) ?? [];
-    if (
-      !isSelfPaced &&
-      (input.action === "start" || input.action === "nextQuestion")
-    ) {
-      const qId = orderedIds[targetIndex];
-      if (!qId) {
-        throw new AppError("NOT_FOUND", "Question not found in published version");
-      }
-      nextQuestionSnap = await tx.get(
-        versionRef.collection("questions").doc(qId),
-      );
-      if (!nextQuestionSnap.exists) {
-        throw new AppError("NOT_FOUND", "Question document missing");
-      }
-    }
-
-    const now = Timestamp.now();
-    const nextRevision = currentRevision + 1;
-    let nextLeaderboardMode = currentLeaderboardMode;
-    let nextActiveRoundId = activeRoundId;
-    let nextOpensAt: Timestamp | null =
-      (runData.opensAt as Timestamp | null) ?? null;
-    let nextClosesAt: Timestamp | null =
-      (runData.closesAt as Timestamp | null) ?? null;
-    let shouldPublishBoard = false;
-    let reconcile = false;
-
-    const runUpdates: Record<string, unknown> = {
-      state: check.nextState,
-      revision: nextRevision,
-      questionIndex: targetIndex,
+  if (existingReq) {
+    return {
+      revision: existingReq.revision as number,
+      state: existingReq.state as RunState,
+      leaderboardMode: existingReq.leaderboard_mode as LeaderboardMode,
     };
+  }
 
-    if (input.action === "start" && isSelfPaced) {
-      runUpdates.rosterLocked = true;
-      runUpdates.startedAt = now;
-      runUpdates.activeRoundId = null;
-      runUpdates.opensAt = null;
-      runUpdates.closesAt = null;
-      nextActiveRoundId = null;
-      nextOpensAt = null;
-      nextClosesAt = null;
-      const activeTokenHash = runData.activeTokenHash as string | undefined;
-      if (activeTokenHash) {
-        tx.update(adminDb.collection("quizJoinTokens").doc(activeTokenHash), {
-          revokedAt: now,
-        });
-      }
-    } else if (input.action === "start" || input.action === "nextQuestion") {
-      const qData = nextQuestionSnap!.data()!;
-      const durationSec = (qData.durationSec as number) ?? 30;
-      const opensAt = now;
-      const closesAt = Timestamp.fromMillis(
-        now.toMillis() + durationSec * 1000,
-      );
-      const newRoundRef = runRef.collection("rounds").doc();
+  const { data: runRow, error: rErr } = await supabase
+    .from("quiz_runs")
+    .select("*")
+    .eq("id", runId)
+    .eq("quiz_id", quizId)
+    .maybeSingle();
 
-      tx.set(newRoundRef, {
-        questionId: nextQuestionSnap!.id,
-        index: targetIndex,
-        openedAt: opensAt,
-        scheduledClosesAt: closesAt,
-        effectiveClosedAt: null,
-        status: "open",
-      });
+  if (rErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load quiz run");
+  }
+  if (!runRow) {
+    throw new AppError("NOT_FOUND", "Quiz run not found");
+  }
 
-      if (input.action === "start") {
-        runUpdates.rosterLocked = true;
-        runUpdates.startedAt = now;
-        const activeTokenHash = runData.activeTokenHash as string | undefined;
-        if (activeTokenHash) {
-          tx.update(adminDb.collection("quizJoinTokens").doc(activeTokenHash), {
-            revokedAt: now,
-          });
-        }
-      }
+  const currentState = runRow.state as RunState;
+  const currentRevision = (runRow.revision as number) ?? 0;
+  const questionIndex = (runRow.question_index as number) ?? -1;
+  const questionCount = (runRow.question_count as number) ?? 0;
+  const versionId = runRow.version_id as string;
+  const currentLeaderboardMode =
+    (runRow.leaderboard_mode as LeaderboardMode) ?? "hidden";
+  const settings = quizSettingsSchema.parse(
+    runRow.settings_snapshot ?? quizData.settings ?? {},
+  );
+  const isSelfPaced = settings.pacingMode === "self_paced";
 
-      nextActiveRoundId = newRoundRef.id;
-      nextOpensAt = opensAt;
-      nextClosesAt = closesAt;
-      runUpdates.activeRoundId = newRoundRef.id;
-      runUpdates.opensAt = opensAt;
-      runUpdates.closesAt = closesAt;
+  if (
+    isSelfPaced &&
+    (input.action === "closeQuestion" || input.action === "nextQuestion")
+  ) {
+    throw new AppError(
+      "CONFLICT",
+      "Self-paced quizzes advance automatically per student.",
+    );
+  }
 
-      // Publish sanitized question (no correctOptionId or explanation!)
-      tx.set(currentQuestionRef, {
-        roundId: newRoundRef.id,
-        prompt: qData.prompt as string,
-        options: qData.options as Array<{ id: OptionId; text: string }>,
-        index: targetIndex,
-        points: (qData.points as number) ?? 100,
-        opensAt,
-        closesAt,
-        revision: nextRevision,
-      });
-    } else if (input.action === "closeQuestion") {
-      if (activeRoundSnap?.exists) {
-        const scheduledClosesAt = activeRoundSnap.data()!
-          .scheduledClosesAt as Timestamp;
-        const effectiveMs = Math.min(
-          now.toMillis(),
-          scheduledClosesAt.toMillis(),
-        );
-        tx.update(activeRoundSnap.ref, {
-          status: "closed",
-          effectiveClosedAt: Timestamp.fromMillis(effectiveMs),
-        });
-      }
-      tx.delete(currentQuestionRef);
-      nextOpensAt = null;
-      nextClosesAt = null;
-      runUpdates.opensAt = null;
-      runUpdates.closesAt = null;
-      if (currentLeaderboardMode === "live") {
-        shouldPublishBoard = true;
-      }
-    } else if (input.action === "end") {
-      if (activeRoundSnap?.exists && activeRoundSnap.data()!.status === "open") {
-        const scheduledClosesAt = activeRoundSnap.data()!
-          .scheduledClosesAt as Timestamp;
-        const effectiveMs = Math.min(
-          now.toMillis(),
-          scheduledClosesAt.toMillis(),
-        );
-        tx.update(activeRoundSnap.ref, {
-          status: "closed",
-          effectiveClosedAt: Timestamp.fromMillis(effectiveMs),
-        });
-      }
-      const activeTokenHash = runData.activeTokenHash as string | undefined;
-      if (activeTokenHash) {
-        tx.update(adminDb.collection("quizJoinTokens").doc(activeTokenHash), {
-          revokedAt: now,
-        });
-      }
-      tx.delete(currentQuestionRef);
-      nextOpensAt = null;
-      nextClosesAt = null;
-      runUpdates.rosterLocked = true;
-      runUpdates.endedAt = now;
-      runUpdates.opensAt = null;
-      runUpdates.closesAt = null;
-      reconcile = true;
-      if (currentLeaderboardMode !== "hidden") {
-        shouldPublishBoard = true;
-      }
-    } else if (input.action === "cancel") {
-      const activeTokenHash = runData.activeTokenHash as string | undefined;
-      if (activeTokenHash) {
-        tx.update(adminDb.collection("quizJoinTokens").doc(activeTokenHash), {
-          revokedAt: now,
-        });
-      }
-      tx.delete(currentQuestionRef);
-      runUpdates.rosterLocked = true;
-    } else if (input.action === "setLeaderboardMode" && input.mode) {
-      nextLeaderboardMode = input.mode;
-      runUpdates.leaderboardMode = input.mode;
-      shouldPublishBoard = true;
-      reconcile = currentState === "ended" && input.mode !== "hidden";
+  let enrolledCount = 0;
+  if (input.action === "start") {
+    const { count } = await supabase
+      .from("quiz_run_students")
+      .select("uid", { count: "exact", head: true })
+      .eq("run_id", runId)
+      .eq("status", "active");
+    enrolledCount = count ?? 0;
+  }
+
+  const check = validateRunTransition({
+    currentState,
+    action: input.action,
+    currentRevision,
+    expectedRevision: input.expectedRevision,
+    questionIndex,
+    questionCount,
+    enrolledCount,
+    mode: input.mode,
+  });
+
+  if (!check.ok || !check.nextState) {
+    throw new AppError(
+      check.errorCode ?? "CONFLICT",
+      check.errorMessage ?? "Invalid run transition",
+    );
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const nextRevision = currentRevision + 1;
+  const targetIndex = check.nextQuestionIndex ?? questionIndex;
+  let nextLeaderboardMode = currentLeaderboardMode;
+  let nextActiveRoundId = (runRow.active_round_id as string | null) ?? null;
+  let nextOpensAt = (runRow.opens_at as string | null) ?? null;
+  let nextClosesAt = (runRow.closes_at as string | null) ?? null;
+  let shouldPublishBoard = false;
+  let reconcile = false;
+
+  const runUpdates: Record<string, unknown> = {
+    state: check.nextState,
+    revision: nextRevision,
+    question_index: targetIndex,
+  };
+
+  let orderedIds: string[] = [];
+
+  if (input.action === "start" && isSelfPaced) {
+    const version = await getCachedPublishedVersion(quizId, versionId);
+    orderedIds = version.orderedQuestionIds;
+    runUpdates.roster_locked = true;
+    runUpdates.started_at = nowIso;
+    runUpdates.active_round_id = null;
+    runUpdates.opens_at = null;
+    runUpdates.closes_at = null;
+    nextActiveRoundId = null;
+    nextOpensAt = null;
+    nextClosesAt = null;
+
+    if (runRow.active_token_hash) {
+      await supabase
+        .from("quiz_join_tokens")
+        .update({ revoked_at: nowIso })
+        .eq("token_hash", runRow.active_token_hash as string);
     }
 
-    tx.update(runRef, runUpdates);
+    if (orderedIds.length > 0) {
+      const roundRows = orderedIds.map((qId, idx) => ({
+        run_id: runId,
+        id: buildSelfPacedRoundId(qId),
+        quiz_id: quizId,
+        question_id: qId,
+        round_index: idx,
+        opened_at: nowIso,
+        status: "open",
+      }));
+      await supabase
+        .from("quiz_rounds")
+        .upsert(roundRows, { onConflict: "run_id,id" });
+    }
+  } else if (input.action === "start" || input.action === "nextQuestion") {
+    const version = await getCachedPublishedVersion(quizId, versionId);
+    const qId = version.orderedQuestionIds[targetIndex];
+    const qData = qId ? version.questionsById.get(qId) : null;
+    if (!qId || !qData) {
+      throw new AppError("NOT_FOUND", "Question not found in published version");
+    }
 
-    tx.set(
-      viewRef,
-      {
-        quizId,
-        title: quizData.title as string,
-        state: check.nextState,
-        revision: nextRevision,
-        questionIndex: targetIndex,
-        questionCount,
-        opensAt: nextOpensAt,
-        closesAt: nextClosesAt,
-        activeRoundId: nextActiveRoundId,
-        leaderboardMode: nextLeaderboardMode,
-        rankingMode: settings.rankingMode,
-        showCorrectness: settings.showCorrectness,
-        pacingMode: settings.pacingMode,
-        scoringMode: settings.scoringMode,
-        teamNames: buildDefaultTeamNames(settings.teamNames),
-      },
-      { merge: true },
+    const durationSec = qData.durationSec ?? settings.defaultDurationSec;
+    const opensAtIso = nowIso;
+    const closesAtIso = new Date(nowMs + durationSec * 1000).toISOString();
+    const newRoundId = nanoid(16);
+
+    const { error: rInsErr } = await supabase.from("quiz_rounds").insert({
+      run_id: runId,
+      id: newRoundId,
+      quiz_id: quizId,
+      question_id: qId,
+      round_index: targetIndex,
+      opened_at: opensAtIso,
+      scheduled_closes_at: closesAtIso,
+      effective_closed_at: null,
+      status: "open",
+    });
+    if (rInsErr) {
+      throw new AppError("SERVICE_UNAVAILABLE", "Could not open question round");
+    }
+
+    if (input.action === "start") {
+      runUpdates.roster_locked = true;
+      runUpdates.started_at = nowIso;
+      if (runRow.active_token_hash) {
+        await supabase
+          .from("quiz_join_tokens")
+          .update({ revoked_at: nowIso })
+          .eq("token_hash", runRow.active_token_hash as string);
+      }
+    }
+
+    nextActiveRoundId = newRoundId;
+    nextOpensAt = opensAtIso;
+    nextClosesAt = closesAtIso;
+    runUpdates.active_round_id = newRoundId;
+    runUpdates.opens_at = opensAtIso;
+    runUpdates.closes_at = closesAtIso;
+
+    await supabase.from("quiz_current_questions").upsert({
+      run_id: runId,
+      round_id: newRoundId,
+      prompt: qData.prompt,
+      options: qData.options,
+      question_index: targetIndex,
+      points: qData.points ?? settings.defaultPoints,
+      opens_at: opensAtIso,
+      closes_at: closesAtIso,
+      revision: nextRevision,
+    });
+  } else if (input.action === "closeQuestion") {
+    if (nextActiveRoundId) {
+      const { data: activeRound } = await supabase
+        .from("quiz_rounds")
+        .select("scheduled_closes_at")
+        .eq("run_id", runId)
+        .eq("id", nextActiveRoundId)
+        .maybeSingle();
+
+      const scheduledMs = activeRound?.scheduled_closes_at
+        ? Date.parse(activeRound.scheduled_closes_at as string)
+        : nowMs;
+      const effectiveIso = new Date(Math.min(nowMs, scheduledMs)).toISOString();
+      await supabase
+        .from("quiz_rounds")
+        .update({ status: "closed", effective_closed_at: effectiveIso })
+        .eq("run_id", runId)
+        .eq("id", nextActiveRoundId);
+    }
+
+    await supabase.from("quiz_current_questions").delete().eq("run_id", runId);
+    nextOpensAt = null;
+    nextClosesAt = null;
+    runUpdates.opens_at = null;
+    runUpdates.closes_at = null;
+    if (currentLeaderboardMode === "live") {
+      shouldPublishBoard = true;
+    }
+  } else if (input.action === "end") {
+    if (nextActiveRoundId) {
+      const { data: activeRound } = await supabase
+        .from("quiz_rounds")
+        .select("status, scheduled_closes_at")
+        .eq("run_id", runId)
+        .eq("id", nextActiveRoundId)
+        .maybeSingle();
+      if (activeRound && activeRound.status === "open") {
+        const scheduledMs = activeRound.scheduled_closes_at
+          ? Date.parse(activeRound.scheduled_closes_at as string)
+          : nowMs;
+        const effectiveIso = new Date(
+          Math.min(nowMs, scheduledMs),
+        ).toISOString();
+        await supabase
+          .from("quiz_rounds")
+          .update({ status: "closed", effective_closed_at: effectiveIso })
+          .eq("run_id", runId)
+          .eq("id", nextActiveRoundId);
+      }
+    }
+    if (runRow.active_token_hash) {
+      await supabase
+        .from("quiz_join_tokens")
+        .update({ revoked_at: nowIso })
+        .eq("token_hash", runRow.active_token_hash as string);
+    }
+    await supabase.from("quiz_current_questions").delete().eq("run_id", runId);
+    nextOpensAt = null;
+    nextClosesAt = null;
+    runUpdates.roster_locked = true;
+    runUpdates.ended_at = nowIso;
+    runUpdates.opens_at = null;
+    runUpdates.closes_at = null;
+    reconcile = true;
+    if (currentLeaderboardMode !== "hidden") {
+      shouldPublishBoard = true;
+    }
+  } else if (input.action === "cancel") {
+    if (runRow.active_token_hash) {
+      await supabase
+        .from("quiz_join_tokens")
+        .update({ revoked_at: nowIso })
+        .eq("token_hash", runRow.active_token_hash as string);
+    }
+    await supabase.from("quiz_current_questions").delete().eq("run_id", runId);
+    runUpdates.roster_locked = true;
+  } else if (input.action === "setLeaderboardMode" && input.mode) {
+    nextLeaderboardMode = input.mode;
+    runUpdates.leaderboard_mode = input.mode;
+    shouldPublishBoard = true;
+    reconcile = currentState === "ended" && input.mode !== "hidden";
+  }
+
+  // Optimistic concurrency update on quiz_runs
+  const { data: updatedRun, error: uErr } = await supabase
+    .from("quiz_runs")
+    .update(runUpdates)
+    .eq("id", runId)
+    .eq("revision", input.expectedRevision)
+    .select("id")
+    .maybeSingle();
+
+  if (uErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not update quiz run");
+  }
+  if (!updatedRun) {
+    throw new AppError(
+      "CONFLICT",
+      "Run state changed elsewhere. Refresh and try again.",
     );
+  }
 
-    tx.set(idempotencyRef, {
+  await Promise.all([
+    supabase.from("quiz_views").upsert({
+      run_id: runId,
+      quiz_id: quizId,
+      title: quizData.title,
+      state: check.nextState,
+      revision: nextRevision,
+      question_index: targetIndex,
+      question_count: questionCount,
+      opens_at: nextOpensAt,
+      closes_at: nextClosesAt,
+      active_round_id: nextActiveRoundId,
+      leaderboard_mode: nextLeaderboardMode,
+      ranking_mode: settings.rankingMode,
+      show_correctness: settings.showCorrectness,
+      pacing_mode: settings.pacingMode,
+      scoring_mode: settings.scoringMode,
+      team_names: buildDefaultTeamNames(settings.teamNames),
+    }),
+    supabase.from("quiz_control_requests").upsert({
+      run_id: runId,
+      request_id: input.requestId,
       action: input.action,
       revision: nextRevision,
       state: check.nextState,
-      leaderboardMode: nextLeaderboardMode,
-      at: now,
-    });
-
-    const auditRef = runRef.collection("audit").doc();
-    tx.set(auditRef, {
-      actorUid: ownerUid,
+      leaderboard_mode: nextLeaderboardMode,
+      created_at: nowIso,
+    }),
+    supabase.from("quiz_audit_logs").insert({
+      run_id: runId,
+      actor_uid: ownerUid,
       action: input.action,
       revision: nextRevision,
-      at: now,
       metadata: {
         questionIndex: targetIndex,
         ...(input.mode ? { leaderboardMode: input.mode } : {}),
       },
-    });
-
-    return {
-      idempotentHit: false,
-      revision: nextRevision,
-      state: check.nextState,
-      leaderboardMode: nextLeaderboardMode,
-      shouldPublishBoard,
-      reconcile,
-      precreateRounds:
-        input.action === "start" && isSelfPaced ? orderedIds : ([] as string[]),
-    };
-  });
-
-  if (txResult.idempotentHit) {
-    return {
-      revision: txResult.revision,
-      state: txResult.state,
-      leaderboardMode: txResult.leaderboardMode,
-    };
-  }
-
-  // Pre-create canonical self-paced round docs in batches so 100+ concurrent
-  // answer submissions never contend creating shared round documents.
-  const precreateRounds = txResult.precreateRounds ?? [];
-  if (precreateRounds.length > 0) {
-    const now = Timestamp.now();
-    for (let i = 0; i < precreateRounds.length; i += 400) {
-      const batch = adminDb.batch();
-      const slice = precreateRounds.slice(i, i + 400);
-      for (let j = 0; j < slice.length; j++) {
-        const qId = slice[j];
-        const roundRef = runRef
-          .collection("rounds")
-          .doc(buildSelfPacedRoundId(qId));
-        batch.set(
-          roundRef,
-          {
-            questionId: qId,
-            index: i + j,
-            openedAt: now,
-            status: "open",
-          },
-          { merge: true },
-        );
-      }
-      await batch.commit();
-    }
-  }
+      created_at: nowIso,
+    }),
+  ]);
 
   let publicationStale = false;
-  if (txResult.shouldPublishBoard) {
+  if (shouldPublishBoard) {
     const pub = await publishLeaderboardSnapshot({
       quizId,
       runId,
-      expectedRevision: txResult.revision,
-      expectedMode: txResult.leaderboardMode,
-      reconcile: txResult.reconcile,
+      expectedRevision: nextRevision,
+      expectedMode: nextLeaderboardMode,
+      reconcile,
     });
     publicationStale = pub.stale;
   }
 
   return {
-    revision: txResult.revision,
-    state: txResult.state,
-    leaderboardMode: txResult.leaderboardMode,
+    revision: nextRevision,
+    state: check.nextState,
+    leaderboardMode: nextLeaderboardMode,
     ...(publicationStale ? { publicationStale } : {}),
   };
 }
@@ -418,26 +395,29 @@ export async function getHostRunDetails(
   runId: string,
   ownerUid: string,
 ) {
-  const { ref: quizRef, data: quizData } = await requireOwnedQuiz(
-    quizId,
-    ownerUid,
-  );
-  const runRef = quizRef.collection("runs").doc(runId);
-  const runSnap = await runRef.get();
-  if (!runSnap.exists) {
+  const quizData = await requireOwnedQuiz(quizId, ownerUid);
+  const supabase = getSupabaseAdmin();
+
+  const { data: run, error: rErr } = await supabase
+    .from("quiz_runs")
+    .select("*")
+    .eq("id", runId)
+    .eq("quiz_id", quizId)
+    .maybeSingle();
+
+  if (rErr) {
+    throw new AppError("SERVICE_UNAVAILABLE", "Could not load quiz run");
+  }
+  if (!run) {
     throw new AppError("NOT_FOUND", "Quiz run not found");
   }
-  const run = runSnap.data()!;
-  const versionId = run.versionId as string;
-  const versionSnap = await quizRef.collection("versions").doc(versionId).get();
-  const orderedIds =
-    (versionSnap.data()?.orderedQuestionIds as string[]) ?? [];
 
+  const versionId = run.version_id as string;
   const settings = quizSettingsSchema.parse(
-    run.settingsSnapshot ?? quizData.settings ?? {},
+    run.settings_snapshot ?? quizData.settings ?? {},
   );
+  const qIndex = (run.question_index as number) ?? -1;
 
-  const qIndex = (run.questionIndex as number) ?? -1;
   let activeQuestion: {
     prompt: string;
     options: Array<{ id: OptionId; text: string }>;
@@ -445,71 +425,59 @@ export async function getHostRunDetails(
     points: number;
   } | null = null;
 
-  if (
-    settings.pacingMode === "host_paced" &&
-    qIndex >= 0 &&
-    orderedIds[qIndex]
-  ) {
-    const qSnap = await quizRef
-      .collection("versions")
-      .doc(versionId)
-      .collection("questions")
-      .doc(orderedIds[qIndex])
-      .get();
-    if (qSnap.exists) {
-      const qd = qSnap.data()!;
+  if (settings.pacingMode === "host_paced" && qIndex >= 0) {
+    const version = await getCachedPublishedVersion(quizId, versionId);
+    const qId = version.orderedQuestionIds[qIndex];
+    const qd = qId ? version.questionsById.get(qId) : null;
+    if (qd) {
       activeQuestion = {
-        prompt: qd.prompt as string,
-        options: qd.options as Array<{ id: OptionId; text: string }>,
-        durationSec: qd.durationSec as number,
-        points: qd.points as number,
+        prompt: qd.prompt,
+        options: qd.options,
+        durationSec: qd.durationSec ?? settings.defaultDurationSec,
+        points: qd.points ?? settings.defaultPoints,
       };
     }
   }
 
-  const [submissionCount, activeCountSnap] = await Promise.all([
-    run.activeRoundId
-      ? runRef
-          .collection("rounds")
-          .doc(run.activeRoundId as string)
-          .collection("answers")
-          .count()
-          .get()
-          .then((s) => s.data().count)
-      : Promise.resolve(0),
-    runRef
-      .collection("students")
-      .where("status", "==", "active")
-      .count()
-      .get(),
+  const [ansRes, stuCountRes] = await Promise.all([
+    run.active_round_id
+      ? supabase
+          .from("quiz_answers")
+          .select("student_uid", { count: "exact", head: true })
+          .eq("run_id", runId)
+          .eq("round_id", run.active_round_id as string)
+      : Promise.resolve({ count: 0 }),
+    supabase
+      .from("quiz_run_students")
+      .select("uid", { count: "exact", head: true })
+      .eq("run_id", runId)
+      .eq("status", "active"),
   ]);
 
   return {
-    quizTitle: quizData.title as string,
+    quizTitle: quizData.title,
     run: {
-      id: runSnap.id,
+      id: run.id as string,
       quizId,
       versionId,
       state: run.state as RunState,
       revision: (run.revision as number) ?? 0,
       questionIndex: qIndex,
-      questionCount: (run.questionCount as number) ?? 0,
-      activeRoundId: (run.activeRoundId as string | null) ?? null,
-      opensAtMs:
-        run.opensAt instanceof Timestamp ? run.opensAt.toMillis() : null,
-      closesAtMs:
-        run.closesAt instanceof Timestamp ? run.closesAt.toMillis() : null,
-      rosterLocked: Boolean(run.rosterLocked),
-      enrolledCount: activeCountSnap.data().count,
-      leaderboardMode: (run.leaderboardMode as LeaderboardMode) ?? "hidden",
-      adminJoinUrl: (run.adminJoinUrl as string) || "",
-      createdAt: serializeTimestamp(run.createdAt),
+      questionCount: (run.question_count as number) ?? 0,
+      activeRoundId: (run.active_round_id as string | null) ?? null,
+      opensAtMs: run.opens_at ? Date.parse(run.opens_at as string) : null,
+      closesAtMs: run.closes_at ? Date.parse(run.closes_at as string) : null,
+      rosterLocked: Boolean(run.roster_locked),
+      enrolledCount: stuCountRes.count ?? 0,
+      leaderboardMode: (run.leaderboard_mode as LeaderboardMode) ?? "hidden",
+      adminJoinUrl: (run.admin_join_url as string) || "",
+      createdAt: serializeTimestamp(run.created_at),
       teamNames: buildDefaultTeamNames(settings.teamNames),
       rankingMode: settings.rankingMode,
       pacingMode: settings.pacingMode,
       scoringMode: settings.scoringMode,
     },
     activeQuestion,
-    submissionCount,
+    submissionCount: ansRes.count ?? 0,
   };
 }

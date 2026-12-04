@@ -206,9 +206,15 @@ export const advanceQuestionRequestSchema = z.object({
   roundId: z.string().trim().min(1).max(128),
 });
 
-export const adminSessionRequestSchema = z.object({
-  idToken: z.string().min(10, "ID token is required").max(8192),
-});
+export const adminSessionRequestSchema = z.union([
+  z.object({
+    email: z.string().trim().email("Valid admin email is required"),
+    password: z.string().min(1, "Password is required").max(512),
+  }),
+  z.object({
+    idToken: z.string().min(10, "ID token is required").max(8192),
+  }),
+]);
 
 export type ApiErrorCode =
   | "VALIDATION_ERROR"

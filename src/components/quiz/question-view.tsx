@@ -44,7 +44,7 @@ export function QuestionView({
   scoringMode = "time_weighted",
   onSelfPacedAdvance,
 }: QuestionViewProps) {
-  const { getIdToken } = useAuth();
+  const { getIdToken } = useAuth(runId);
   const { remainingSec, expired } = useCountdown(question.closesAtMs);
   const [selected, setSelected] = useState<OptionId | null>(
     existingReceipt?.selectedOptionId ?? null,
@@ -83,12 +83,15 @@ export function QuestionView({
 
       try {
         const idToken = await getIdToken();
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
         const res = await fetch(`/api/quiz/${quizId}/${runId}/advance`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers,
           body: JSON.stringify({ roundId }),
         });
 
@@ -167,13 +170,16 @@ export function QuestionView({
     try {
       const idToken = await getIdToken();
       const requestId = getStableRequestId(selected);
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
 
       const res = await fetch(`/api/quiz/${quizId}/${runId}/answers`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers,
         body: JSON.stringify({
           roundId: question.roundId,
           selectedOptionId: selected,
