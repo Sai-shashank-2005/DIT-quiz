@@ -45,7 +45,8 @@ export async function DELETE(
     requireOriginCheck(request);
     const session = await requireAdminSession();
     const { quizId } = await context.params;
-    const result = await deleteQuiz(quizId, session.uid);
+    const force = new URL(request.url).searchParams.get("force") === "true";
+    const result = await deleteQuiz(quizId, session.uid, { force });
     return jsonOk({ ok: true, ...result });
   } catch (err) {
     return handleApiError(err);

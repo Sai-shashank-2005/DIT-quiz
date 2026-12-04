@@ -16,12 +16,12 @@ export async function POST(
     await Promise.all([
       enforceRateLimit({
         key: `answer:uid:${student.uid}:${runId}`,
-        limit: 30,
+        limit: 60,
         windowMs: 60_000,
       }),
       enforceRateLimit({
         key: `answer:ip:${ip}`,
-        limit: 400,
+        limit: 5000,
         windowMs: 60_000,
       }),
     ]);

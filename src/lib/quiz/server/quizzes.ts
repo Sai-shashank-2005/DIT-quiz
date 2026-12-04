@@ -264,15 +264,59 @@ export async function updateQuiz(
   return { revision: nextRevision };
 }
 
-export async function deleteQuiz(quizId: string, ownerUid: string) {
-  const { ref } = await requireOwnedQuiz(quizId, ownerUid);
+async function permanentlyDeleteQuizData(
+  quizRef: FirebaseFirestore.DocumentReference,
+  quizId: string,
+): Promise<void> {
+  const [runsSnap, tokensSnap] = await Promise.all([
+    quizRef.collection("runs").get(),
+    adminDb.collection("quizJoinTokens").where("quizId", "==", quizId).get(),
+  ]);
+
+  await Promise.all([
+    ...runsSnap.docs.flatMap((runDoc) => [
+      adminDb.recursiveDelete(adminDb.collection("quizViews").doc(runDoc.id)),
+      adminDb
+        .collection("quizPublicBoards")
+        .doc(runDoc.id)
+        .delete()
+        .catch(() => {}),
+    ]),
+    ...tokensSnap.docs.map((tokenDoc) => tokenDoc.ref.delete()),
+  ]);
+
+  await adminDb.recursiveDelete(quizRef);
+}
+
+export async function deleteQuiz(
+  quizId: string,
+  ownerUid: string,
+  options?: { force?: boolean },
+) {
+  const { ref, data } = await requireOwnedQuiz(quizId, ownerUid);
   const runsSnap = await ref.collection("runs").limit(1).get();
-  if (!runsSnap.empty) {
+  if (!runsSnap.empty && data.status !== "archived" && !options?.force) {
     await ref.update({ status: "archived", updatedAt: Timestamp.now() });
     return { archived: true };
   }
-  await adminDb.recursiveDelete(ref);
+  await permanentlyDeleteQuizData(ref, quizId);
   return { deleted: true };
+}
+
+export async function deleteArchivedQuizzes(
+  ownerUid: string,
+): Promise<{ deletedCount: number }> {
+  const snap = await adminDb
+    .collection("quizzes")
+    .where("ownerUid", "==", ownerUid)
+    .get();
+
+  const archivedDocs = snap.docs.filter((d) => d.data().status === "archived");
+  for (const doc of archivedDocs) {
+    await permanentlyDeleteQuizData(doc.ref, doc.id);
+  }
+
+  return { deletedCount: archivedDocs.length };
 }
 
 export async function createImportPreview(

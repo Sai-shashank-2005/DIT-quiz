@@ -16,7 +16,7 @@ export async function POST(request: Request) {
       }),
       enforceRateLimit({
         key: `join:ip:${ip}`,
-        limit: 200,
+        limit: 2000,
         windowMs: 60_000,
       }),
     ]);

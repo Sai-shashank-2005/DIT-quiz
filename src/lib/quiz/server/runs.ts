@@ -13,6 +13,7 @@ import { validateRunTransition } from "@/lib/quiz/state-machine";
 import { AppError } from "@/lib/quiz/server/http";
 import { publishLeaderboardSnapshot } from "@/lib/quiz/server/leaderboard";
 import { requireOwnedQuiz, serializeTimestamp } from "@/lib/quiz/server/quizzes";
+import { buildSelfPacedRoundId } from "@/lib/quiz/server/self-paced";
 
 export async function controlQuizRun(
   quizId: string,
@@ -68,7 +69,7 @@ export async function controlQuizRun(
     const currentRevision = (runData.revision as number) ?? 0;
     const questionIndex = (runData.questionIndex as number) ?? -1;
     const questionCount = (runData.questionCount as number) ?? 0;
-    const enrolledCount = (runData.enrolledCount as number) ?? 0;
+    let enrolledCount = (runData.enrolledCount as number) ?? 0;
     const versionId = runData.versionId as string;
     const currentLeaderboardMode =
       (runData.leaderboardMode as LeaderboardMode) ?? "hidden";
@@ -85,6 +86,23 @@ export async function controlQuizRun(
         "CONFLICT",
         "Self-paced quizzes advance automatically per student.",
       );
+    }
+
+    const versionRef = quizRef.collection("versions").doc(versionId);
+    const activeRoundId = (runData.activeRoundId as string | null) ?? null;
+
+    // Perform all reads before writes (including active student check on start)
+    let versionSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+    let activeRoundSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+    if (input.action === "start") {
+      const activeStudentsSnap = await tx.get(
+        runRef.collection("students").where("status", "==", "active").limit(1),
+      );
+      if (!activeStudentsSnap.empty) {
+        enrolledCount = Math.max(enrolledCount, 1);
+      } else {
+        enrolledCount = 0;
+      }
     }
 
     const check = validateRunTransition({
@@ -105,16 +123,7 @@ export async function controlQuizRun(
       );
     }
 
-    const versionRef = quizRef.collection("versions").doc(versionId);
-    const activeRoundId = (runData.activeRoundId as string | null) ?? null;
-
-    // Perform all reads before writes
-    let versionSnap: FirebaseFirestore.DocumentSnapshot | null = null;
-    let activeRoundSnap: FirebaseFirestore.DocumentSnapshot | null = null;
-    if (
-      !isSelfPaced &&
-      (input.action === "start" || input.action === "nextQuestion")
-    ) {
+    if (input.action === "start" || input.action === "nextQuestion") {
       versionSnap = await tx.get(versionRef);
     }
     if (
@@ -128,12 +137,12 @@ export async function controlQuizRun(
 
     const targetIndex = check.nextQuestionIndex ?? questionIndex;
     let nextQuestionSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+    const orderedIds =
+      (versionSnap?.data()?.orderedQuestionIds as string[]) ?? [];
     if (
       !isSelfPaced &&
       (input.action === "start" || input.action === "nextQuestion")
     ) {
-      const orderedIds =
-        (versionSnap?.data()?.orderedQuestionIds as string[]) ?? [];
       const qId = orderedIds[targetIndex];
       if (!qId) {
         throw new AppError("NOT_FOUND", "Question not found in published version");
@@ -343,6 +352,8 @@ export async function controlQuizRun(
       leaderboardMode: nextLeaderboardMode,
       shouldPublishBoard,
       reconcile,
+      precreateRounds:
+        input.action === "start" && isSelfPaced ? orderedIds : ([] as string[]),
     };
   });
 
@@ -352,6 +363,34 @@ export async function controlQuizRun(
       state: txResult.state,
       leaderboardMode: txResult.leaderboardMode,
     };
+  }
+
+  // Pre-create canonical self-paced round docs in batches so 100+ concurrent
+  // answer submissions never contend creating shared round documents.
+  const precreateRounds = txResult.precreateRounds ?? [];
+  if (precreateRounds.length > 0) {
+    const now = Timestamp.now();
+    for (let i = 0; i < precreateRounds.length; i += 400) {
+      const batch = adminDb.batch();
+      const slice = precreateRounds.slice(i, i + 400);
+      for (let j = 0; j < slice.length; j++) {
+        const qId = slice[j];
+        const roundRef = runRef
+          .collection("rounds")
+          .doc(buildSelfPacedRoundId(qId));
+        batch.set(
+          roundRef,
+          {
+            questionId: qId,
+            index: i + j,
+            openedAt: now,
+            status: "open",
+          },
+          { merge: true },
+        );
+      }
+      await batch.commit();
+    }
   }
 
   let publicationStale = false;
@@ -428,16 +467,22 @@ export async function getHostRunDetails(
     }
   }
 
-  let submissionCount = 0;
-  if (run.activeRoundId) {
-    const ansSnap = await runRef
-      .collection("rounds")
-      .doc(run.activeRoundId as string)
-      .collection("answers")
+  const [submissionCount, activeCountSnap] = await Promise.all([
+    run.activeRoundId
+      ? runRef
+          .collection("rounds")
+          .doc(run.activeRoundId as string)
+          .collection("answers")
+          .count()
+          .get()
+          .then((s) => s.data().count)
+      : Promise.resolve(0),
+    runRef
+      .collection("students")
+      .where("status", "==", "active")
       .count()
-      .get();
-    submissionCount = ansSnap.data().count;
-  }
+      .get(),
+  ]);
 
   return {
     quizTitle: quizData.title as string,
@@ -455,7 +500,7 @@ export async function getHostRunDetails(
       closesAtMs:
         run.closesAt instanceof Timestamp ? run.closesAt.toMillis() : null,
       rosterLocked: Boolean(run.rosterLocked),
-      enrolledCount: (run.enrolledCount as number) ?? 0,
+      enrolledCount: activeCountSnap.data().count,
       leaderboardMode: (run.leaderboardMode as LeaderboardMode) ?? "hidden",
       adminJoinUrl: (run.adminJoinUrl as string) || "",
       createdAt: serializeTimestamp(run.createdAt),
